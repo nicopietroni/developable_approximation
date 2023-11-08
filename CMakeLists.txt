@@ -10,11 +10,11 @@ endif()
 
 set(IMGUI_DIR "/Users/134750/Desktop/imgui/" CACHE INTERNAL "")
 set(GLEWPATH "/Users/134750/Desktop/code/lib/glew" CACHE INTERNAL "")
-set(TRACEFIELD_DIR = "../TraceFieldLib/include" CACHE INTERNAL "")
-set(EIGENPATH  = "../TraceFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
-set(DIRECTIONALPATH  = "../TraceFieldLib/external_lib/Directional/include/" CACHE INTERNAL "")
-set(IGLLIB  = "../TraceFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
-set(BROWS_DIR  = "../TraceFieldLib/external_lib/FileBrowser/" CACHE INTERNAL "")
+set(TRACEFIELD_DIR = "../TracingFieldLib/include" CACHE INTERNAL "")
+set(EIGENPATH  = "../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
+set(DIRECTIONALPATH  = "../TracingFieldLib/external_lib/Directional/include/" CACHE INTERNAL "")
+set(IGLLIB  = "../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
+set(BROWS_DIR  = "../TracingFieldLib/external_lib/FileBrowser/" CACHE INTERNAL "")
 
 include_directories(${TRACEFIELD_DIR})
 include_directories(${IMGUI_DIR})
@@ -35,7 +35,7 @@ add_executable(${PROJECT_NAME} main.cpp
                ${IMGUI_DIR}/imgui_widgets.cpp
                ${IMGUI_DIR}/backends/imgui_impl_glfw.cpp
                ${IMGUI_DIR}/backends/imgui_impl_opengl2.cpp
-               ../TraceFieldLib/external_lib/FileBrowser/ImGuiFileBrowser.cpp
+               ../TracingFieldLib/external_lib/FileBrowser/ImGuiFileBrowser.cpp
                ${GLEWPATH}/src/glew.c)
 
 

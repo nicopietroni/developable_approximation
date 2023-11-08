@@ -4,13 +4,13 @@ CONFIG -= qt
 
 TARGET = developable_approximation
 
-TRACEFIELD_DIR = "../TraceFieldLib/include"
+TRACEFIELD_DIR = "../TracingFieldLib/include"
 IMGUI_DIR  = "/Users/134750/Desktop/imgui/"
-BROWS_DIR  = "../TraceFieldLib/external_lib/FileBrowser"
+BROWS_DIR  = "../TracingFieldLib/external_lib/FileBrowser"
 GLEWPATH   = "/Users/134750/Desktop/code/lib/glew"
-IGLLIB    = ../TraceFieldLib/external_lib/libigl/include/
-EIGENPATH  = "../TraceFieldLib/external_lib/eigen-3.4.0/"
-DIRECTIONALPATH = ../TraceFieldLib/external_lib/Directional/include/
+IGLLIB    = ../TracingFieldLib/external_lib/libigl/include/
+EIGENPATH  = "../TracingFieldLib/external_lib/eigen-3.4.0/"
+DIRECTIONALPATH = ../TracingFieldLib/external_lib/Directional/include/
 
 INCLUDEPATH += $$IMGUI_DIR
 INCLUDEPATH += $$TRACEFIELD_DIR
