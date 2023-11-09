@@ -313,7 +313,7 @@ public:
     SolveType SType;
     int NumComponents;
 
-    void GLDrawConstraints(int IndexC,const Geo::Point3<ScalarType> Col)const
+    void GLDrawConstraints(int IndexC,const Geo::Point3<ScalarType> Col,bool DrawUV=false)const
     {
         assert(IndexC>=0);
         assert(IndexC<(int)PerCompConstrEdgeVisU.size());
@@ -326,24 +326,36 @@ public:
         //glColor3f(1.f,1.f,0);
         //GLDraw::glColor(Col);
         if (PerCompDDMode[IndexC]==DevDirU)
-            GLDraw::GLDrawEdges<ScalarType>(SolvedVertPos,PerCompConstrEdgeVisU[IndexC]
-                                            ,(ScalarType)4,Col);
+        {
+            if (!DrawUV)
+                GLDraw::GLDrawEdges<ScalarType>(SolvedVertPos,PerCompConstrEdgeVisU[IndexC]
+                                                ,(ScalarType)4,Col);
+            else
+                GLDraw::GLDrawEdges<ScalarType>(SolvedVertPosUV,PerCompConstrEdgeVisU[IndexC]
+                                                ,(ScalarType)4,Col);
+        }
 
         if (PerCompDDMode[IndexC]==DevDirV)
-            GLDraw::GLDrawEdges<ScalarType>(SolvedVertPos,PerCompConstrEdgeVisV[IndexC],
-                                            (ScalarType)4,Col);
+        {
+            if (!DrawUV)
+                GLDraw::GLDrawEdges<ScalarType>(SolvedVertPos,PerCompConstrEdgeVisV[IndexC],
+                                                (ScalarType)4,Col);
+            else
+                GLDraw::GLDrawEdges<ScalarType>(SolvedVertPosUV,PerCompConstrEdgeVisV[IndexC]
+                                                ,(ScalarType)4,Col);
+        }
         glPopAttrib();
     }
 
-    void GLDrawConstraints(int IndexSelected=-1)const
+    void GLDrawConstraints(int IndexSelected=-1,bool DrawUV=false)const
     {
         assert(PerCompConstrEdgeVisU.size()==PerCompConstrEdgeVisV.size());
         for (size_t i=0;i<PerCompConstrEdgeVisU.size();i++)
         {
             if (i==IndexSelected)
-                GLDrawConstraints(i,Geo::Point3<ScalarType>(1,0,0));
+                GLDrawConstraints(i,Geo::Point3<ScalarType>(1,0,0),DrawUV);
             else
-                GLDrawConstraints(i,Geo::Point3<ScalarType>(1,1,0));
+                GLDrawConstraints(i,Geo::Point3<ScalarType>(1,1,0),DrawUV);
         }
     }
 

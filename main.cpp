@@ -98,6 +98,7 @@ bool DrawTargetMesh=true;
 bool DrawCrossField=true;
 bool DrawWire=true;
 bool DrawCross=true;
+bool DrawConstraints=true;
 
 std::vector<int> CurrenUVDirItem;
 int CurrWSel=1;
@@ -575,6 +576,7 @@ void SetRenderBar()
 
     ImGui::Checkbox("Target Mesh", &DrawTargetMesh);
     ImGui::Checkbox("Solved Mesh", &DrawSolvedMesh);
+    ImGui::Checkbox("Draw Contraints", &DrawConstraints);
 
     if (DrawTargetMesh || DrawSolvedMesh)
         ImGui::Checkbox("Draw Wire", &DrawWire);
@@ -657,7 +659,8 @@ void SetRenderBar()
         UpdateAvgMax();
     }
 
-    if (ImGui::Button("Optimize")) {
+    if (ImGui::Button("Optimize"))
+    {
         DevApprox.OptimizationStep();
         UpdateColorMesh();
         UpdateAvgMax();
@@ -745,6 +748,9 @@ void GLDrawMesh()
                                            DrawWire,GLDraw::TrQuad,
                                            &QuadFaceColorSolved);
 
+            if (DrawConstraints)
+                DevApprox.GLDrawConstraints(CurrPatch,true);
+
         }
         //if (DrawTargetMesh)
         //{
@@ -763,7 +769,9 @@ void GLDrawMesh()
                                                 QuadSolvedFaceNormals,SolvedVertNormal,
                                                 true,DrawWire,true,false,
                                                 GLDraw::TrQuad, &QuadFaceColorSolved);
-            DevApprox.GLDrawConstraints(CurrPatch);
+            if (DrawConstraints)
+                DevApprox.GLDrawConstraints(CurrPatch);
+
             GLDraw::GLDrawEdges<ScalarType>(TargetVertPos,MotorcycleEdges,10);
         }
 
@@ -778,16 +786,16 @@ void GLDrawMesh()
             GLDraw::GLDrawEdges<ScalarType>(TargetVertPos,MotorcycleEdges,10);
         }
 
-    }
-    if ((DrawCrossField)&&(has_cross_field))
-    {
-        ScalarType scaleVal=TargetMeshBox.Diag()*(ScalarType)0.02;
-        if (DrawCross)
-            GLDraw::GLDrawCurvatureField(FaceCurvVisual,scaleVal);
-            //GLDraw::DrawCrossFields<ScalarType>(VertCurvVisual,scaleVal,maxQCrossVert,minQCrossVert);
-              //GLDraw::GLDrawCurvatureField(VertCurvVisual,scaleVal);
-        //GLDraw::DrawCrossFields<ScalarType>(FaceCurv,scaleVal,maxQCrossVert,minQCrossVert);
+        if ((DrawCrossField)&&(has_cross_field))
+        {
+            ScalarType scaleVal=TargetMeshBox.Diag()*(ScalarType)0.02;
+            if (DrawCross)
+                GLDraw::GLDrawCurvatureField(FaceCurvVisual,scaleVal);
 
+            //GLDraw::DrawCrossFields<ScalarType>(VertCurvVisual,scaleVal,maxQCrossVert,minQCrossVert);
+            //GLDraw::GLDrawCurvatureField(VertCurvVisual,scaleVal);
+            //GLDraw::DrawCrossFields<ScalarType>(FaceCurv,scaleVal,maxQCrossVert,minQCrossVert);
+        }
     }
     glPopAttrib();
     //}
@@ -810,8 +818,12 @@ int main(int argc, char *argv[])
         PathMotorcycle=std::string(argv[2]);
         LoadMotorcycle_edges();
         SplitByPaths();
+
     }
     InitTriangleMeshFormQuad();
+    //HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::Arap(SolvedVertPos,ConnectivityTris,SolvedVertPosUV);
+    HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(SolvedVertPos,ConnectivityTris,SolvedVertPosUV);
+    SolvedMeshBoxUV.Init(SolvedVertPosUV);
 
     //    std::cout<<"Updating Developable Constraints "<<std::endl;
     DevApprox.Init();
