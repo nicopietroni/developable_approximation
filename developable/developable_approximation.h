@@ -11,7 +11,7 @@
 #include <best_rotation.h>
 #include <cotangent.h>
 #include <solve/least_squares_lin_constraint_solver.h>
-#include <Space_Query/triangle_grid.h>
+#include <Space_Query/triangle_grid_3D.h>
 
 template <class ScalarType>
 class DevelopableApproximation
@@ -451,9 +451,7 @@ public:
 
     void InitBestDevelopableDirection(const std::vector<Field::CrossF<ScalarType> > &VertCurv)
     {
-        //        std::vector<std::vector<Geo::Point3<ScalarType> > >  PatchDirU,PatchDirV;
-        //        PatchDirU.resize(PerCompConstrEdgeVisU.size());
-        //        PatchDirV.resize(PerCompConstrEdgeVisV.size());
+
         assert(PerCompDDMode.size()==PerCompConstrEdgeVisU.size());
         for (size_t i=0;i<PerCompConstrEdgeVisU.size();i++)
         {
@@ -467,9 +465,9 @@ public:
                 assert(IndexV0>=0);
                 assert(IndexV1>=0);
                 assert(IndexV0<TargetVertPos.size());
-                assert(IndexV1<TargetVertPos.size());
-                assert(IndexV0<VertCurv.size());
-                assert(IndexV1<VertCurv.size());
+                assert(IndexV1<(int)TargetVertPos.size());
+                assert(IndexV0<(int)VertCurv.size());
+                assert(IndexV1<(int)VertCurv.size());
 
                 Geo::Point3<ScalarType> DirU=TargetVertPos[IndexV0]-TargetVertPos[IndexV1];
                 DirU.Normalize();
@@ -484,10 +482,10 @@ public:
 
                 assert(IndexV0>=0);
                 assert(IndexV1>=0);
-                assert(IndexV0<TargetVertPos.size());
-                assert(IndexV1<TargetVertPos.size());
-                assert(IndexV0<VertCurv.size());
-                assert(IndexV1<VertCurv.size());
+                assert(IndexV0<(int)TargetVertPos.size());
+                assert(IndexV1<(int)TargetVertPos.size());
+                assert(IndexV0<(int)VertCurv.size());
+                assert(IndexV1<(int)VertCurv.size());
 
                 Geo::Point3<ScalarType> DirV=TargetVertPos[IndexV0]-TargetVertPos[IndexV1];
                 DirV.Normalize();

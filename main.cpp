@@ -29,6 +29,7 @@
 #include <mesh_sampling.h>
 #include <smooth_mesh.h>
 #include <color_functions.h>
+#include <quadrangulation.h>
 
 typedef double ScalarType;
 
@@ -131,6 +132,22 @@ bool HasUVMapping=false;
 std::vector<std::pair<int,int> > MotorcycleEdges;
 
 int CurrPatch=0;
+
+
+
+void TestQuadrangulate()
+{
+    std::vector<Geo::Point2<ScalarType> > quad_vert2D;
+    std::vector<Geo::Point3<ScalarType> > quad_vert3D;
+    std::vector<std::vector<int> > quadF;
+
+    Geo::Quadrangulation<ScalarType>::QuadrangulateRaster(SolvedVertPosUV,SolvedVertPos,ConnectivityTris,
+                                                          quad_vert2D,quad_vert3D,quadF);
+
+
+
+    bool Savrd=WriteOBJ<ScalarType>(std::string("./quad_test.obj"),quad_vert3D,quadF);
+}
 
 //subsample cross field for visualization
 void UpdateVisualCross()
@@ -667,6 +684,12 @@ void SetRenderBar()
         SolvedMeshBoxUV.Init(SolvedVertPosUV);
         HasUVMapping=true;
     }
+
+    if (ImGui::Button("TestQuad"))
+    {
+        TestQuadrangulate();
+    }
+
 
 //    if (ImGui::Button("Test Smooth")) {
 //        SmoothTest();
