@@ -4,9 +4,9 @@ project(developable_approximation)
 # Set the C++ standard to C++17
 set(CMAKE_CXX_STANDARD 17)
 
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
-endif()
+#if(NOT CMAKE_BUILD_TYPE)
+#    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
+#endif()
 
 set(IMGUI_DIR "/Users/134750/Desktop/imgui/" CACHE INTERNAL "")
 set(GLEWPATH "/Users/134750/Desktop/code/lib/glew" CACHE INTERNAL "")
@@ -14,7 +14,7 @@ set(TRACEFIELD_DIR = "../TracingFieldLib/include" CACHE INTERNAL "")
 set(EIGENPATH  = "../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
 set(DIRECTIONALPATH  = "../TracingFieldLib/external_lib/Directional/include/" CACHE INTERNAL "")
 set(IGLLIB  = "../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
-set(BROWS_DIR  = "../TracingFieldLib/external_lib/FileBrowser/" CACHE INTERNAL "")
+#set(BROWS_DIR  = "../TracingFieldLib/external_lib/FileBrowser/" CACHE INTERNAL "")
 
 include_directories(${TRACEFIELD_DIR})
 include_directories(${IMGUI_DIR})
@@ -35,7 +35,7 @@ add_executable(${PROJECT_NAME} main.cpp
                ${IMGUI_DIR}/imgui_widgets.cpp
                ${IMGUI_DIR}/backends/imgui_impl_glfw.cpp
                ${IMGUI_DIR}/backends/imgui_impl_opengl2.cpp
-               ../TracingFieldLib/external_lib/FileBrowser/ImGuiFileBrowser.cpp
+               #../TracingFieldLib/external_lib/FileBrowser/ImGuiFileBrowser.cpp
                ${GLEWPATH}/src/glew.c)
 
 

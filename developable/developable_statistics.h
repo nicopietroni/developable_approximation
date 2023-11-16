@@ -18,7 +18,6 @@ class DevelopableStatistics
     ScalarType MaxTHREdgeDist;
     ScalarType MaxTHRAngleDist;
     ScalarType MaxTHRDistanceErr;
-    //ScalarType MaxTHRLapErr;
 
     std::vector<ScalarType> UVFaceTargetDirtortion;
     std::vector<ScalarType> UVFaceSolvedDirtortion;
@@ -76,38 +75,6 @@ public:
         for (size_t i=0;i<VertDistanceError.size();i++)
             VertDistanceError[i]=(DevApprox.TargetVertPos[i]-DevApprox.SolvedVertPos[i]).Norm();
     }
-
-//    void InitVertLaplacianError()
-//    {
-////        std::vector<std::vector<int> > Kernel;
-////        std::vector< std::vector<Geo::Point3<ScalarType> > > LaplacianTarget;
-////        std::vector<std::vector<ScalarType> > WeightTarget;
-
-////        Geo::FindLaplaciaDataForMesh(DevApprox.TargetVertPos,DevApprox.Connectivity,
-////                                     Kernel,LaplacianTarget,WeightTarget,
-////                                     MT_Triangle,DevApprox.UseCotangentW);
-
-////        std::vector< std::vector<Geo::Point3<ScalarType> > > LaplacianSolved;
-////        std::vector<std::vector<ScalarType> > WeightSolved;
-////        Geo::FindLaplaciaDataForMesh(DevApprox.SolvedVertPos,DevApprox.Connectivity,
-////                                     Kernel,LaplacianSolved,WeightSolved,
-////                                     MT_Triangle,DevApprox.UseCotangentW);
-
-////        VertLaplacianError.resize(LaplacianTarget.size());
-////        VertLaplacianErrorNorm.resize(LaplacianTarget.size());
-////        for (size_t i=0;i<LaplacianTarget.size();i++)
-////        {
-////            Geo::Point3<ScalarType> TargetLap(0,0,0);
-////            Geo::Point3<ScalarType> SolvedLap(0,0,0);
-////            for (size_t j=0;j<LaplacianTarget[i].size();j++)
-////            {
-////                TargetLap+=LaplacianTarget[i][j]*WeightTarget[i][j];
-////                SolvedLap+=LaplacianSolved[i][j]*WeightSolved[i][j];
-////            }
-////            VertLaplacianError[i]=TargetLap-SolvedLap;
-////            VertLaplacianErrorNorm[i]=VertLaplacianError[i].Norm();
-////        }
-//    }
 
     void GetFaceTargetColorByUVDistortion(std::vector<Geo::Point3<ScalarType> > &FaceColor,
                                           typename Geo::UVDistortion<ScalarType>::DistType DType)

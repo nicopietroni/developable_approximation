@@ -517,13 +517,13 @@ public:
         else
             UpdateClosestStep();
 
-        if (writeDBG)
-            std::cout<<"Updating Parametrization "<<std::endl;
+//        if (writeDBG)
+//            std::cout<<"Updating Parametrization "<<std::endl;
 
-        UpdateParametrization();
+//        UpdateParametrization();
 
-        if (writeDBG)
-            std::cout<<"Global Alignment "<<std::endl;
+//        if (writeDBG)
+//            std::cout<<"Global Alignment "<<std::endl;
 
         Geo::PointMatch<ScalarType>::TrasformRigidMatch(TargetVertPos,SolvedVertPos);
 
