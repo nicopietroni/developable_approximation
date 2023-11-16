@@ -75,68 +75,28 @@ private:
         }
     }
 
+
     void FindMarkedEdges(const std::vector<Geo::Point2<ScalarType> > &VertRestPos,
                          const std::vector<std::vector<int> > &Connectivity,
                          const Geo::Point2<ScalarType> &TargetDir,
                          std::vector<std::pair<int,int> > &MarkedEdges)
     {
         MarkedEdges.clear();
-
-        int NumV=(int)VertRestPos.size();
-        std::vector<std::vector<int> > NextF,NextE;
-        Geo::getFFAdjacency(Connectivity,NextF,NextE);
-
-        std::vector<bool> IsB;
-        Geo::getBorderVert(Connectivity,NextF,NumV,IsB);
-
-        std::vector<std::vector<int> > Kernel;
-        Geo::FindVertexStar(Connectivity,NumV,Kernel);
-        assert(Kernel.size()==NumV);
-
-        for (int i=0;i<NumV;i++)
+        for (int i=0;i<(int)Connectivity.size();i++)
         {
-            //if (IsB[i])continue;
-            int minI=-1;
-            int maxI=-1;
-            ScalarType minV=1;
-            ScalarType maxV=-1;
-            for (size_t j=0;j<Kernel[i].size();j++)
+            assert(Connectivity[i].size()==4);
+            for (size_t j=0;j<(int)Connectivity[i].size();j++)
             {
-                int IndexN=Kernel[i][j];
-                assert(IndexN!=i);
-                Geo::Point2<ScalarType> Dir=VertRestPos[i]-VertRestPos[IndexN];
+                int IndexV0=Connectivity[i][j];
+                int IndexV1=Connectivity[i][(j+1)%4];
+                Geo::Point2<ScalarType> Dir=VertRestPos[IndexV0]-VertRestPos[IndexV1];
                 Dir.Normalize();
-                ScalarType DotVal=Geo::Dot(Dir,TargetDir);
-                if (DotVal<minV)
-                {
-                    minV=DotVal;
-                    minI=j;
-                }
-                if (DotVal>maxV)
-                {
-                    maxV=DotVal;
-                    maxI=j;
-                }
+                ScalarType DotVal=fabs(Geo::Dot(Dir,TargetDir));
+                if (DotVal<0.9)continue;
+
+                std::pair<int,int> Entry0(std::min(IndexV0,IndexV1),std::max(IndexV0,IndexV1));
+                MarkedEdges.push_back(Entry0);
             }
-
-            assert(minI!=-1);
-            assert(maxI!=-1);
-            assert(maxI!=minI);
-            int IndexV0=Kernel[i][minI];
-            int IndexV1=Kernel[i][maxI];
-            if (IndexV0==IndexV1)continue;
-
-            //if border also the other should be border
-            if (IsB[i] && ((!IsB[IndexV0])||(!IsB[IndexV1])))
-                continue;
-
-            if (maxV<0.9)continue;
-            if (minV>-0.9)continue;
-
-            std::pair<int,int> Entry0(std::min(IndexV0,i),std::max(IndexV0,i));
-            std::pair<int,int> Entry1(std::min(IndexV1,i),std::max(IndexV1,i));
-            MarkedEdges.push_back(Entry0);
-            MarkedEdges.push_back(Entry1);
         }
         // sort followed by unique, to remove all duplicates
         std::sort(MarkedEdges.begin(), MarkedEdges.end());
@@ -355,6 +315,7 @@ public:
                     const std::vector<Geo::Point2<ScalarType> > &VertUVPos,
                     const std::vector<std::vector<int> > &Connectivity)
     {
+        assert(VertPos3D.size()==VertUVPos.size());
         Geo::Point2<ScalarType> DirU(1,0);
         FindMarkedEdges(VertUVPos,Connectivity,DirU,MarkedEdgesU);
         Geo::Point2<ScalarType> DirV(0,1);
