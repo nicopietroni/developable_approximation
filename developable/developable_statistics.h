@@ -25,7 +25,10 @@ class DevelopableStatistics
     std::vector<Geo::Point3<ScalarType > > VertLaplacianError;
     std::vector<ScalarType > VertLaplacianErrorNorm;
 
-    DevelopableApproximation<ScalarType> &DevApprox;
+    std::vector<Geo::Point3<ScalarType > > &TargetVertPos;
+    std::vector<Geo::Point3<ScalarType > > &SolvedVertPos;
+    std::vector<Geo::Point2<ScalarType > > &SolvedVertUV;
+    std::vector<std::vector<int> > &ConnectivityMesh;
 
     ScalarType GetMaxUVDistortionVal(typename Geo::UVDistortion<ScalarType>::DistType DType)
     {
@@ -51,29 +54,29 @@ class DevelopableStatistics
 
 public:
 
-    void InitUVFaceTargetDirtortion(typename Geo::UVDistortion<ScalarType>::DistType DType)
-    {
-        Geo::UVDistortion<ScalarType>::ComputeDistortion(DevApprox.TargetVertPos,
-                                                         DevApprox.TargetVertPosUV,
-                                                         DevApprox.ConnectivityTris,
-                                                         DType,
-                                                         UVFaceTargetDirtortion);
-    }
+//    void InitUVFaceTargetDirtortion(typename Geo::UVDistortion<ScalarType>::DistType DType)
+//    {
+//        Geo::UVDistortion<ScalarType>::ComputeDistortion(SolvedVertPos,
+//                                                         SolvedVertUV,
+//                                                         ConnectivityMesh,
+//                                                         DType,
+//                                                         UVFaceTargetDirtortion);
+//    }
 
     void InitUVFaceSolvedDirtortion(typename Geo::UVDistortion<ScalarType>::DistType DType)
     {
-        Geo::UVDistortion<ScalarType>::ComputeDistortion(DevApprox.SolvedVertPos,
-                                                         DevApprox.SolvedVertPosUV,
-                                                         DevApprox.ConnectivityTris,
+        Geo::UVDistortion<ScalarType>::ComputeDistortion(SolvedVertPos,
+                                                         SolvedVertUV,
+                                                         ConnectivityMesh,
                                                          DType,
                                                          UVFaceSolvedDirtortion);
     }
 
     void InitVertDistanceError()
     {
-        VertDistanceError.resize(DevApprox.TargetVertPos.size());
+        VertDistanceError.resize(TargetVertPos.size());
         for (size_t i=0;i<VertDistanceError.size();i++)
-            VertDistanceError[i]=(DevApprox.TargetVertPos[i]-DevApprox.SolvedVertPos[i]).Norm();
+            VertDistanceError[i]=(TargetVertPos[i]-SolvedVertPos[i]).Norm();
     }
 
     void GetFaceTargetColorByUVDistortion(std::vector<Geo::Point3<ScalarType> > &FaceColor,
@@ -94,8 +97,10 @@ public:
 
     void GetVertColorByDistance(std::vector<Geo::Point3<ScalarType> > &VertColor)
     {
+        Geo::Box3<ScalarType> MeshBox;
+        MeshBox.Init(TargetVertPos);
         InitVertDistanceError();
-        ScalarType MaxDistValue=MaxTHRDistanceErr*DevApprox.MeshBox.Diag();
+        ScalarType MaxDistValue=MaxTHRDistanceErr*MeshBox.Diag();
         Geo::GetColorByScalar<ScalarType>(VertDistanceError,MaxDistValue,0,VertColor);
     }
 
@@ -112,7 +117,7 @@ public:
     {
         std::vector<Geo::Point3<ScalarType> > VertColor;
         GetVertColorByDistance(VertColor);
-        InterpolatePerFace(VertColor,DevApprox.ConnectivityTris,FaceColor);
+        InterpolatePerFace(VertColor,ConnectivityMesh,FaceColor);
     }
 
 //    void GetFaceColorByLaplacianError(std::vector<Geo::Point3<ScalarType> > &FaceColor)
@@ -168,6 +173,8 @@ public:
                               ScalarType &AVGDist,
                               bool Normalized=false)
     {
+        Geo::Box3<ScalarType> MeshBox;
+        MeshBox.Init(TargetVertPos);
         InitVertDistanceError();
         typename std::vector<ScalarType>::iterator maxElement = std::max_element(VertDistanceError.begin(), VertDistanceError.end());
         MaxDist=(*maxElement);
@@ -177,35 +184,21 @@ public:
         AVGDist/= (ScalarType)VertDistanceError.size();
         if (Normalized)
         {
-            ScalarType MaxDistValue=MaxTHRDistanceErr*DevApprox.MeshBox.Diag();
+            ScalarType MaxDistValue=MaxTHRDistanceErr*MeshBox.Diag();
             MaxDist/=MaxDistValue;
             AVGDist/=MaxDistValue;
         }
     }
 
-//    void GetStatsVertLaplacianError(ScalarType &MaxDist,
-//                                    ScalarType &AVGDist,
-//                                    bool Normalized=false)
-//    {
-//        InitVertLaplacianError();
-//        typename std::vector<ScalarType>::iterator maxElement = std::max_element(VertLaplacianErrorNorm.begin(), VertLaplacianErrorNorm.end());
-//        MaxDist=(*maxElement);
-//        //AVGDist = static_cast<ScalarType>(std::accumulate(VertLaplacianErrorNorm.begin(), VertLaplacianErrorNorm.end(), 0)) / (ScalarType)VertLaplacianErrorNorm.size();
-//        for (size_t i=0;i<VertLaplacianErrorNorm.size();i++)
-//            AVGDist+=VertLaplacianErrorNorm[i];
-//        AVGDist/= (ScalarType)VertLaplacianErrorNorm.size();
-//        if (Normalized)
-//        {
-//            ScalarType AvgLen=AvgEdgeLen(DevApprox.TargetVertPos,DevApprox.ConnectivityTris);
-//            ScalarType MaxLapValue=MaxTHRLapErr*AvgLen;
-//            MaxDist/=MaxLapValue;
-//            AVGDist/=MaxLapValue;
-//        }
-//    }
 
-
-    DevelopableStatistics(DevelopableApproximation<ScalarType> &_DevApprox):
-        DevApprox(_DevApprox)
+    DevelopableStatistics(std::vector<Geo::Point3<ScalarType > > &_TargetVertPos,
+                          std::vector<Geo::Point3<ScalarType > > &_SolvedVertPos,
+                          std::vector<Geo::Point2<ScalarType > > &_SolvedVertUV,
+                          std::vector<std::vector<int> > &_ConnectivityMesh):
+                          TargetVertPos(_TargetVertPos),
+                          SolvedVertPos(_SolvedVertPos),
+                          SolvedVertUV(_SolvedVertUV),
+                          ConnectivityMesh(_ConnectivityMesh)
     {
         MaxTHRJacDist=2;
         MaxTHRAreaDist=0.025;

@@ -82,7 +82,9 @@ std::vector<Geo::Point3<ScalarType> > SolvedVertNormal;
 std::vector<Geo::Point3<ScalarType > > TargetVertPosQuad;
 //solved vertices positions
 std::vector<Geo::Point3<ScalarType > > SolvedVertPosQuad;
+
 //solved UV positions
+std::vector<Geo::Point2<ScalarType> > RestVertPosUVQuad;
 std::vector<Geo::Point2<ScalarType> > SolvedVertPosUVQuad;
 //connectivity
 std::vector<std::vector<int> > ConnectivityMeshQuad;
@@ -104,18 +106,16 @@ Geo::Box2<ScalarType> SolvedMeshBoxUV;
 std::vector<std::vector<int> > CComponents;
 std::vector<std::vector<int> > CComponentsQuad;
 
-bool DrawRestShape=false;
-bool DrawSolvedMesh=true;
-bool DrawTargetMesh=true;
+bool DrawUV=false;
+
+
 bool DrawCrossField=true;
-bool DrawWire=true;
-bool DrawCross=true;
 bool DrawConstraints=true;
-bool DrawQuadMesh=false;
+bool DrawMotorCycle=true;
 
 std::vector<int> CurrenUVDirItem;
 int CurrWSel=1;
-int CurrMetSel=1;
+int CurrMetSel=0;
 int currentColorItem=0;
 int oldColorItem=currentColorItem;
 
@@ -151,8 +151,7 @@ int CurrPatch=0;
 
 //the developable approximation
 DevelopableApproximation<ScalarType> DevApprox(TargetVertPosQuad,SolvedVertPosQuad,ConnectivityMeshQuad,SolvedVertPosUVQuad);
-//DevelopableStatistics<ScalarType> DevStats();
-
+DevelopableStatistics<ScalarType> DevStats(TargetVertPos,SolvedVertPos,SolvedVertPosUV,ConnectivityMesh);
 
 void UpdateColorByCC()
 {
@@ -191,33 +190,11 @@ void UpdateColorByCC()
 
 void UpdateSolvedMeshFromQuad()
 {
-    //triangulate the Quadrangulation
-    std::vector<std::vector<int> > ConnectivityQuadTris;
-    SplitQuadIntoTris(TargetVertPosQuad,ConnectivityMeshQuad,ConnectivityQuadTris);
-    std::vector<int> faceIDx;
-    std::vector<Geo::Point3<ScalarType>> bary;
-    bool mapped=Geo::UVUtils<ScalarType>::MapBetween(RestVertPosUV,SolvedVertPosUVQuad,ConnectivityQuadTris,faceIDx,bary);
-    assert(mapped);
 
-    for (size_t i=0;i<faceIDx.size();i++)
-    {
-        int FaceInterp=faceIDx[i];
-        assert(FaceInterp>=0);
-        assert(FaceInterp<(int)ConnectivityQuadTris.size());
-
-        int VIdx0=ConnectivityQuadTris[FaceInterp][0];
-        int VIdx1=ConnectivityQuadTris[FaceInterp][1];
-        int VIdx2=ConnectivityQuadTris[FaceInterp][2];
-
-        Geo::Point3<ScalarType> P0=SolvedVertPosQuad[VIdx0];
-        Geo::Point3<ScalarType> P1=SolvedVertPosQuad[VIdx1];
-        Geo::Point3<ScalarType> P2=SolvedVertPosQuad[VIdx2];
-
-        Geo::Point3<ScalarType> PInterp=P0*bary[i].X+
-                                        P1*bary[i].Y+
-                                        P2*bary[i].Z;
-        SolvedVertPos[i]=PInterp;
-    }
+    bool has_interpolated=Geo::UVUtils<ScalarType>::Interpolate3DPosFromUV(RestVertPosUV,SolvedVertPosUVQuad,
+                                                                           SolvedVertPosQuad, ConnectivityMeshQuad,
+                                                                           SolvedVertPos);
+    assert(has_interpolated);
 }
 
 void UpdateNormalMesh()
@@ -247,15 +224,7 @@ void UpdateVisualCross()
         FaceCurvVisual=FaceCurv;
         return;
     }
-    //    std::vector<int> Selected;
-    //    Geo::MeshSampling<ScalarType>::SampleVert(ConnectivityTris,TargetVertPos.size(),
-    //                                              CurrKernelVisualCross,Selected);
-    //    VertCurvVisual.clear();
-    //    for (size_t i=0;i<Selected.size();i++)
-    //    {
-    //        int IndexV=Selected[i];
-    //        VertCurvVisual.push_back(VertCurv[IndexV]);
-    //    }
+
     std::vector<int> Selected;
     Geo::MeshSampling<ScalarType>::SampleFaces(ConnectivityMesh,CurrKernelVisualCross,Selected);
     FaceCurvVisual.clear();
@@ -275,23 +244,28 @@ void UpdateColorMesh()
         UpdateColorByCC();
         break;
     case 1://Angle Distortion
-        //DevStats.GetFaceSolvedColorByUVDistortion(TriFaceColorSolved,Geo::UVDistortion<ScalarType>::AngleDist);
+        if (HasUVMapping)
+            DevStats.GetFaceSolvedColorByUVDistortion(FaceColorSolved,Geo::UVDistortion<ScalarType>::AngleDist);
         //UpdateQuadColorFromTris();
         break;
     case 2://Area Distortion
-        //DevStats.GetFaceSolvedColorByUVDistortion(TriFaceColorSolved,Geo::UVDistortion<ScalarType>::AreaDist);
+        if (HasUVMapping)
+            DevStats.GetFaceSolvedColorByUVDistortion(FaceColorSolved,Geo::UVDistortion<ScalarType>::AreaDist);
         //UpdateQuadColorFromTris();
         break;
     case 3://Edge Distortion
-        //DevStats.GetFaceSolvedColorByUVDistortion(TriFaceColorSolved,Geo::UVDistortion<ScalarType>::EdgeDist);
+        if (HasUVMapping)
+            DevStats.GetFaceSolvedColorByUVDistortion(FaceColorSolved,Geo::UVDistortion<ScalarType>::EdgeDist);
         //UpdateQuadColorFromTris();
         break;
     case 4://Scaled Jacobian
-        //DevStats.GetFaceSolvedColorByUVDistortion(TriFaceColorSolved,Geo::UVDistortion<ScalarType>::ScaledJacobianDist);
+        if (HasUVMapping)
+            DevStats.GetFaceSolvedColorByUVDistortion(FaceColorSolved,Geo::UVDistortion<ScalarType>::ScaledJacobianDist);
         //UpdateQuadColorFromTris();
         break;
     case 5://DistanceError
-        //DevStats.GetFaceColorByDistance(TriFaceColorSolved);
+        if (HasUVMapping)
+            DevStats.GetFaceColorByDistance(FaceColorSolved);
         //UpdateQuadColorFromTris();
         break;
     default:
@@ -315,16 +289,22 @@ void InitCrossField()
 
 void ParametrizePatches()
 {
-    HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(SolvedVertPos,ConnectivityMesh,SolvedVertPosUV);
-    RestVertPosUV=SolvedVertPosUV;
-    //HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::Arap(SolvedVertPos,ConnectivityMesh,SolvedVertPosUV);
+    HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(TargetVertPos,
+                                                                            ConnectivityMesh,
+                                                                            RestVertPosUV);
+    SolvedVertPosUV=RestVertPosUV;
     SolvedMeshBoxUV.Init(SolvedVertPosUV);
 }
 
 void Quadrangulate()
 {
-    Geo::Quadrangulation<ScalarType>::MultiComponentQuadrangulateRaster(SolvedVertPosUV,SolvedVertPos,ConnectivityMesh,
-                                                                        SolvedVertPosUVQuad,SolvedVertPosQuad,ConnectivityMeshQuad);
+    Geo::Quadrangulation<ScalarType>::MultiComponentQuadrangulateRaster(SolvedVertPosUV,
+                                                                        SolvedVertPos,
+                                                                        ConnectivityMesh,
+                                                                        SolvedVertPosUVQuad,
+                                                                        SolvedVertPosQuad,
+                                                                        ConnectivityMeshQuad);
+    RestVertPosUVQuad=SolvedVertPosUVQuad;
     TargetVertPosQuad=SolvedVertPosQuad;
     UpdateNormalMeshQuad();
     HasQuadMesh=true;
@@ -337,23 +317,15 @@ void Quadrangulate()
 
 void OptimizeStep()
 {
-   DevApprox.OptimizationStep(false,false);
-   UpdateSolvedMeshFromQuad();
+    DevApprox.OptimizationStep(false,false);
+    UpdateSolvedMeshFromQuad();
+    //ParametrizePatches();
+    //then parametrize
+    HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(SolvedVertPos,
+                                                                            ConnectivityMesh,
+                                                                            SolvedVertPosUV);
+    SolvedMeshBoxUV.Init(SolvedVertPosUV);
 }
-
-//void TestQuadrangulate()
-//{
-//    std::vector<Geo::Point2<ScalarType> > quad_vert2D;
-//    std::vector<Geo::Point3<ScalarType> > quad_vert3D;
-//    std::vector<std::vector<int> > quadF;
-
-////    Geo::Quadrangulation<ScalarType>::QuadrangulateRaster(SolvedVertPosUV,SolvedVertPos,ConnectivityTris,
-////                                                          quad_vert2D,quad_vert3D,quadF);
-
-
-////   Geo::Quadrangulation<ScalarType>:: MultiComponentQuadrangulateRaster(SolvedVertPosUV,SolvedVertPos,ConnectivityTris,quad_vert2D,quad_vert3D,quadF);
-////   bool Saved=WriteOBJ<ScalarType>(std::string("./quad_test.obj"),quad_vert3D,quadF);
-//}
 
 void UpdateDevStrategy()
 {
@@ -394,92 +366,34 @@ void UpdateVisStrategy()
 
 void UpdateSolveStrategy()
 {
-    //    switch(CurrMetSel)
-    //    {
+    switch(CurrMetSel)
+    {
 
-    //    case 0:
-    //        DevApprox.SType=DevelopableApproximation<ScalarType>::STLaplacian;
-    //        break;
-    //    case 1:
-    //        DevApprox.SType=DevelopableApproximation<ScalarType>::STNearest;
-    //        break;
-    //    default: assert(0);
-    //        // code block
-    //    }
+    case 0:
+        DevApprox.SType=DevelopableApproximation<ScalarType>::STNearest;
+        break;
+    case 1:
+        DevApprox.SType=DevelopableApproximation<ScalarType>::STLaplacian;
+        break;
+    default: assert(0);
+        // code block
+    }
 }
 
-void UpdateWStrategy()
-{
-    //    switch(CurrWSel)
-    //    {
-    //    case 0:
-    //        DevApprox.WTMode=DevelopableApproximation<ScalarType>::WTUniform;
-    //        break;
-    //    case 1:
-    //        DevApprox.WTMode=DevelopableApproximation<ScalarType>::WTCotangentTarget;
-    //        break;
-    //    default: assert(0);
-    //        // code block
-    //    }
-}
-
-//void UpdateQuadColorFromTris()
+//void UpdateWStrategy()
 //{
-
-//    QuadFaceColorTarget.resize(ConnectivityQuad.size(),target_mesh_color);
-//    QuadFaceColorSolved.resize(ConnectivityQuad.size(),solved_mesh_color);
-//    for (size_t i=0;i<QuadFaceColorTarget.size();i++)
-//    {
-//        int IndexTriF0=i*2;
-//        int IndexTriF1=IndexTriF0+1;
-//        QuadFaceColorTarget[i]=(TriFaceColorTarget[IndexTriF0]+TriFaceColorTarget[IndexTriF1])/(ScalarType)2;
-//        QuadFaceColorSolved[i]=(TriFaceColorSolved[IndexTriF0]+TriFaceColorSolved[IndexTriF1])/(ScalarType)2;
-//    }
+//    //    switch(CurrWSel)
+//    //    {
+//    //    case 0:
+//    //        DevApprox.WTMode=DevelopableApproximation<ScalarType>::WTUniform;
+//    //        break;
+//    //    case 1:
+//    //        DevApprox.WTMode=DevelopableApproximation<ScalarType>::WTCotangentTarget;
+//    //        break;
+//    //    default: assert(0);
+//    //        // code block
+//    //    }
 //}
-
-//void UpdateColorByCC()
-//{
-//    QuadFaceColorTarget=std::vector<Geo::Point3<ScalarType> >(ConnectivityQuad.size(),target_mesh_color);
-//    QuadFaceColorSolved=std::vector<Geo::Point3<ScalarType> >(ConnectivityQuad.size(),solved_mesh_color);
-//    if (CComponents.size()<2)
-//        return;
-
-//    for (size_t i=0;i<CComponents.size();i++)
-//    {
-//        Geo::Point3<ScalarType> ColPart=Geo::ScatterColor<ScalarType>(CComponents.size(),i);
-//        for (size_t j=0;j<CComponents[i].size();j++)
-//        {
-//            int IndexF=CComponents[i][j];
-//            QuadFaceColorTarget[IndexF]=(QuadFaceColorTarget[IndexF]+ColPart)/(ScalarType)2;
-//            QuadFaceColorSolved[IndexF]=(QuadFaceColorSolved[IndexF]+ColPart)/(ScalarType)2;
-//        }
-//    }
-//}
-
-
-
-//void SplitByPaths()
-//{
-//    std::cout<<"Splitting in connected Components"<<std::endl;
-//    std::vector<std::vector<int> > NextF,NextE;
-//    Geo::getFFAdjacency(ConnectivityQuad, NextF,NextE);
-//    SplitMeshFromEdges<ScalarType>(SolvedVertPos,ConnectivityQuad,NextF,NextE,MotorcycleEdges);
-//    TargetVertPos=SolvedVertPos;
-
-//    Geo::ComputeNormals(SolvedVertPos,ConnectivityQuad,
-//                        QuadSolvedFaceNormals,SolvedVertNormal);
-
-//    QuadTargetFaceNormals=QuadSolvedFaceNormals;
-//    TargetVertNormal=SolvedVertNormal;
-
-
-//    Geo::getFFAdjacency(ConnectivityQuad, NextF,NextE);
-//    FFConnectedComponenent(ConnectivityQuad,NextF,NextE,CComponents);
-
-//    has_split=true;
-//    UpdateColorMesh();
-//}
-
 
 void SplitByPaths()
 {
@@ -495,6 +409,7 @@ void SplitByPaths()
     FFConnectedComponenent(ConnectivityMesh,NextF,NextE,CComponents);
 
     has_split_patch=true;
+    DrawMotorCycle=false;
     UpdateColorMesh();
 }
 
@@ -531,26 +446,6 @@ bool LoadMotorcycle_edges(bool writeInfo=true)
     fin.close();
     return true;
 }
-
-//void InitTriangleMeshFormQuad()
-//{
-//    //split the quad into tris
-//    std::cout<<"Splitting into Tris "<<std::endl;
-//    SplitQuadIntoTris(TargetVertPos,ConnectivityQuad,ConnectivityTris);
-
-//    std::cout<<"Computing Normals for TriMesh"<<std::endl;
-//    //compute normals on the triangle mesh
-//    Geo::ComputeNormals(TargetVertPos,ConnectivityTris,
-//                        TriTargetFaceNormals,TargetVertNormal);
-
-//    //then the solved are the same initially
-//    TriSolvedFaceNormals=TriTargetFaceNormals;
-//    SolvedVertNormal=TargetVertNormal;
-
-//    TriFaceColorTarget=std::vector<Geo::Point3<ScalarType> > (ConnectivityTris.size(),target_mesh_color);
-//    TriFaceColorSolved=std::vector<Geo::Point3<ScalarType> > (ConnectivityTris.size(),solved_mesh_color);
-//    has_trianle_mesh=true;
-//}
 
 void InitTriangleMeshFormQuad()
 {
@@ -603,33 +498,6 @@ void LoadMesh()
     UpdateNormalMesh();
 }
 
-//void LoadMesh()
-//{
-//    std::cout<<"Loading "<<PathTargetMesh.c_str()<<std::endl;
-//    std::vector<std::vector<int> > ConnectivityTarget;
-//    std::vector<std::vector<int> > ConnectivityRest;
-//    bool loadedTargMesh=LoadOBJ(PathTargetMesh,TargetVertPos,ConnectivityQuad,true);
-//    if (!loadedTargMesh)
-//    {
-//        std::cout<<"ERROR:Target Mesh not loaded"<<std::endl;
-//        exit(0);
-//    }
-//    SolvedVertPos=TargetVertPos;
-
-//    TargetMeshBox.Init(TargetVertPos);
-//    SolvedMeshBox=TargetMeshBox;
-
-//    Geo::ComputeNormals(TargetVertPos,ConnectivityQuad,
-//                        QuadTargetFaceNormals,TargetVertNormal);
-//    QuadSolvedFaceNormals=QuadTargetFaceNormals;
-//    SolvedVertNormal=TargetVertNormal;
-
-
-//    enum MType{MT_Triangle,MT_Tetra,MT_Other};
-
-//    InputMeshType= MeshType(ConnectivityQuad);
-//}
-
 void UpdateAvgMax()
 {
     //    switch(currentColorItem)
@@ -678,7 +546,7 @@ static void cursor_position_callback(GLFWwindow* window, double xpos, double ypo
     ypos*=yscale;
     ypos=(display_h)-ypos;
 
-    if (!DrawRestShape)
+    if (!DrawUV)
         trackball.MouseMove((int)xpos,(int)ypos);
     else
         trackballUV.MouseMove((int)xpos,(int)ypos);
@@ -702,7 +570,7 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
     {
-        if (!DrawRestShape)
+        if (!DrawUV)
             trackball.MouseDown((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
         else
         {
@@ -712,7 +580,7 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
     }
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE)
     {
-        if (!DrawRestShape)
+        if (!DrawUV)
             trackball.MouseUp((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
         else
         {
@@ -728,7 +596,7 @@ void scroll_callback(GLFWwindow* window, double xoffset, double yoffset)
     (void)window;
     (void)xoffset;
 
-    if (!DrawRestShape)
+    if (!DrawUV)
         trackball.MouseWheel(yoffset);
     else
         trackballUV.MouseWheel(yoffset);
@@ -792,6 +660,54 @@ void InitIMGui()
     ImGui_ImplOpenGL2_Init();
 }
 
+bool DrawQuadMesh=false;
+bool DrawInputMesh=true;
+bool DrawSolvedForm=true;
+bool DrawTargetForm=true;
+
+int currMeshItem=0;
+int currShapeItem=0;
+
+void BatchProcess()
+{
+    SolvedVertPos=TargetVertPos;
+    SolvedVertPosUV=RestVertPosUV;
+
+    SolvedVertPosQuad=TargetVertPosQuad;
+    SolvedVertPosUVQuad=RestVertPosUVQuad;
+
+    if (!has_triangle_mesh)
+        InitTriangleMeshFormQuad();
+
+    if (!has_split_patch)
+        SplitByPaths();
+
+    if (!has_cross_field)
+        InitCrossField();
+
+    if (!HasUVMapping)
+        ParametrizePatches();
+
+    if (!HasQuadMesh)
+    {
+        Quadrangulate();
+        currMeshItem=1;
+    }
+
+    if (!HasDevInitialized)
+    {
+        DevApprox.Init();
+        currShapeItem=0;
+        HasDevInitialized=true;
+    }
+
+    DevApprox.InitBestDevelopableDirection();
+    OptimizeStep();
+    currMeshItem=0;
+    currShapeItem=0;
+    DrawUV=false;
+    DrawCrossField=false;
+}
 
 void SetRenderBar()
 {
@@ -799,37 +715,73 @@ void SetRenderBar()
     ImGui::Separator();
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW");
 
-    //if (HasQuadMesh)
-    ImGui::Checkbox("DrawQuadMesh", &DrawQuadMesh);
-    if (!HasQuadMesh)DrawQuadMesh=false;
-    //if (HasUVMapping)
-    ImGui::Checkbox("RestShape", &DrawRestShape);
-    if (!HasUVMapping)DrawRestShape=false;
+    ImGui::Checkbox("RestShape", &DrawUV);
+    if (!HasUVMapping)DrawUV=false;
 
-    ImGui::Checkbox("Target Mesh", &DrawTargetMesh);
-    ImGui::Checkbox("Solved Mesh", &DrawSolvedMesh);
+    ImGui::SetNextItemWidth(150.0f);
+    static const char* itemsDraw[] = { "Input Mesh",
+                                       "Quad Mesh",
+                                       "Input and Quad"};
+    ImGui::Combo("Draw", &currMeshItem, itemsDraw, IM_ARRAYSIZE(itemsDraw));
+    if (currMeshItem==0)
+    {
+        DrawInputMesh=true;
+        DrawQuadMesh=false;
+    }
+    if (currMeshItem==1)
+    {
+        DrawInputMesh=false;
+        DrawQuadMesh=true;
+    }
+    if (currMeshItem==2)
+    {
+        DrawInputMesh=true;
+        DrawQuadMesh=true;
+    }
+
+    static const char* itemsShape[] = { "Solved Shape",
+                                        "Target Shape",
+                                        "Solved and Target"};
+    ImGui::Combo("Shape", &currShapeItem, itemsShape, IM_ARRAYSIZE(itemsDraw));
+    if (currShapeItem==0)
+    {
+        DrawSolvedForm=true;
+        DrawTargetForm=false;
+    }
+    if (currShapeItem==1)
+    {
+        DrawSolvedForm=false;
+        DrawTargetForm=true;
+    }
+    if (currShapeItem==2)
+    {
+        DrawSolvedForm=true;
+        DrawTargetForm=true;
+    }
+
     ImGui::Checkbox("Draw Contraints", &DrawConstraints);
-
     ImGui::Checkbox("Show Field", &DrawCrossField);
-
-     ImGui::SliderInt("Integer Slider Label", &CurrKernelVisualCross, 0, 2);
+    ImGui::SliderInt("Integer Slider Label", &CurrKernelVisualCross, 0, 2);
     if ((DrawCrossField)&&(CurrKernelVisualCross!=OldCurrKernelVisualCross))
     {
         OldCurrKernelVisualCross=CurrKernelVisualCross;
         UpdateVisualCross();
     }
 
-      if (ImGui::Button("Split Into Triangles"))
-      {
-          if (!has_triangle_mesh)
-            InitTriangleMeshFormQuad();
-      }
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(1, 0, 1, 1), "PREPROCESS");
 
-        if (ImGui::Button("Split By Motorcycle"))
-        {
-            if (!has_split_patch)
-                    SplitByPaths();
-        }
+    if (ImGui::Button("Split Into Triangles"))
+    {
+        if (!has_triangle_mesh)
+            InitTriangleMeshFormQuad();
+    }
+
+    if (ImGui::Button("Split By Motorcycle"))
+    {
+        if (!has_split_patch)
+            SplitByPaths();
+    }
 
     if (ImGui::Button("InitField"))
     {
@@ -840,35 +792,42 @@ void SetRenderBar()
         }
     }
 
-
     if (ImGui::Button("ParametrizePatches"))
     {
         if (has_triangle_mesh && has_split_patch)
         {
             ParametrizePatches();
-            DrawCrossField=false;
-            DrawRestShape=true;
+            DrawUV=true;
         }
     }
-
 
     if (ImGui::Button("QuadrangulatePatches"))
     {
         if (HasUVMapping)
         {
             Quadrangulate();
-            DrawRestShape=false;
-            DrawQuadMesh=true;
-            DrawTargetMesh=false;
-            DrawSolvedMesh=false;
+            currMeshItem=1;
+            DrawUV=false;
+
         }
     }
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(1, 0, 1, 1), "OPTIMIZE");
 
-    if (ImGui::Button("InitDevApprox"))
+    static const char* itemsStategy[] = { "Nearest",
+                                          "Laplacian"};
+    ImGui::Combo("Solving Type", &CurrMetSel, itemsStategy, IM_ARRAYSIZE(itemsStategy));
+    UpdateSolveStrategy();
+
+    ImGui::Checkbox("Rotation Invariant", &DevApprox.RotationCorrection);
+
+    if (ImGui::Button("Init"))
     {
         if (HasQuadMesh)
         {
             DevApprox.Init();
+            DrawCrossField=false;
+            currShapeItem=0;
             HasDevInitialized=true;
         }
     }
@@ -884,98 +843,107 @@ void SetRenderBar()
     if (ImGui::Button("Optimize"))
     {
         if (HasDevInitialized)
+        {
             OptimizeStep();
+            currMeshItem=0;
+            currShapeItem=0;
+        }
+    }
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(1, 0, 1, 1), "OPTIMIZE");
+    if (ImGui::Button("Batch Process"))
+        BatchProcess();
+
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(1, 0, 1, 1), "DISTORTION");
+    ImGui::SetNextItemWidth(150.0f);
+    static const char* itemsCol[] = { "Uniform",
+                                      "Angle Distortion",
+                                      "Area Distortion",
+                                      "Edge Distortion",
+                                      "Scaled Jacobian",
+                                      "DistanceError"};
+
+    ImGui::Combo("Color", &currentColorItem, itemsCol, IM_ARRAYSIZE(itemsCol));
+
+
+    if (currentColorItem!=oldColorItem)
+    {
+        UpdateColorMesh();
+        oldColorItem=currentColorItem;
+        UpdateAvgMax();
     }
 
-
-    //    if (has_cross_field)
-    //    if (ImGui::Button("Find Best Bend Directions"))
-    //    {
-    //        DevApprox.InitBestDevelopableDirection(VertCurv);
-    //        UpdateVisStrategy();
-    //    }
-
-    //    ImGui::Separator();
-    //    ImGui::TextColored(ImVec4(1, 0, 1, 1), "APPROXIMATION");
-
-    //    ImGui::SetNextItemWidth(150.0f);
-
-    //    if (DevApprox.NumComponents>0)
-    //    {
-    //        ImGui::InputInt("Integer Value", &CurrPatch, 1, 1, ImGuiInputTextFlags_CharsDecimal);
-    //        CurrPatch=std::max(CurrPatch,0);
-    //        CurrPatch=std::min(CurrPatch,DevApprox.NumComponents-1);
-    //        static const char* items[] = { "No Direction","Direction U", "Direction V" };
-    //        ImGui::Combo("Develop Dir", &CurrenUVDirItem[CurrPatch], items, IM_ARRAYSIZE(items));
-    //    }
-
-    //    UpdateDevStrategy();
-
-
-    //    static const char* itemsMet[] = { "Laplacian", "Closest" };
-    //    ImGui::Combo("SolveMode Mode", &CurrMetSel, itemsMet, IM_ARRAYSIZE(itemsMet));
-    //    UpdateSolveStrategy();
-
-    //    if (DevApprox.SType==DevelopableApproximation<ScalarType>::STLaplacian)
-    //    {
-    //        static const char* itemsCot[] = { "Uniform", "Cotangent Target" };
-    //        ImGui::Combo("Cotangent Mode", &CurrWSel, itemsCot, IM_ARRAYSIZE(itemsCot));
-    //        ImGui::Checkbox("Rotatin Correction", &DevApprox.RotationCorrection);
-    //        UpdateWStrategy();
-    //    }
-
-    //    ImGui::Separator();
-    //    ImGui::TextColored(ImVec4(1, 0, 1, 1), "DISTORTION");
-    //    ImGui::SetNextItemWidth(150.0f);
-    //    static const char* itemsCol[] = { "Uniform",
-    //                                      "Angle Distortion",
-    //                                      "Area Distortion",
-    //                                      "Edge Distortion",
-    //                                      "Scaled Jacobian",
-    //                                      "DistanceError"};
-
-    //    ImGui::Combo("Color", &currentColorItem, itemsCol, IM_ARRAYSIZE(itemsCol));
-
-
-    //    if (currentColorItem!=oldColorItem)
-    //    {
-    //        UpdateColorMesh();
-    //        oldColorItem=currentColorItem;
-    //        UpdateAvgMax();
-    //    }
-
-    //    if (ImGui::Button("Optimize"))
-    //    {
-    //        DevApprox.OptimizationStep();
-    //        UpdateColorMesh();
-    //        UpdateAvgMax();
-    //        SolvedMeshBoxUV.Init(SolvedVertPosUV);
-    //        HasUVMapping=true;
-    //    }
-
-    //    if (ImGui::Button("TestQuad"))
-    //    {
-    //        TestQuadrangulate();
-    //    }
-
-
-    ////    if (ImGui::Button("Test Smooth")) {
-    ////        SmoothTest();
-    ////    }
-
-    //    if (currentColorItem!=0)
-    //    {
-    //        ImGui::Text("Average Value: %3.3f Perc",AvgVal*100);
-    //        ImGui::Text("Maximum Value: %3.3f Perc",MaxVal*100);
-    //    }
 
     ImGui::End();
 
 }
 
+void GLTriDrawMesh3D()
+{
 
+    GLDraw::TypeRendMesh TRM=GLDraw::TRTriangle;
+    if (!has_triangle_mesh)
+        TRM=GLDraw::TrQuad;
 
-void GLDrawMesh()
+    if (DrawSolvedForm)
+        GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,ConnectivityMesh,
+                                            SolvedFaceNormals,SolvedVertNormal,
+                                            true,true,true,false,
+                                            TRM,&FaceColorSolved);
+    if (DrawTargetForm)
+        GLDraw::DrawSurfaceMesh<ScalarType>(TargetVertPos,ConnectivityMesh,
+                                            TargetFaceNormals,TargetVertNormal,
+                                            true,true,true,false,
+                                            TRM,&FaceColorTarget);
+}
+
+void GLQuadDrawMesh3D()
+{
+
+    if (DrawSolvedForm)
+    {
+        GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPosQuad,ConnectivityMeshQuad,
+                                            SolvedFaceNormalsQuad,SolvedVertNormalQuad,
+                                            true,true,true,false,
+                                            GLDraw::TrQuad,&FaceColorQuad);
+    }
+    if (DrawTargetForm)
+        GLDraw::DrawSurfaceMesh<ScalarType>(TargetVertPosQuad,ConnectivityMeshQuad,
+                                            TargetFaceNormalsQuad,TargetVertNormalQuad,
+                                            true,true,true,false,
+                                            GLDraw::TrQuad,&FaceColorQuad);
+}
+
+void GLTriDrawMeshUV()
+{
+
+    GLDraw::TypeRendMesh TRM=GLDraw::TRTriangle;
+    if (!has_triangle_mesh)
+        TRM=GLDraw::TrQuad;
+
+    if (DrawSolvedForm)
+        GLDraw::DrawUVMesh<ScalarType>(SolvedVertPosUV,ConnectivityMesh,
+                                       true,true,TRM,&FaceColorSolved);
+    if (DrawTargetForm)
+        GLDraw::DrawUVMesh<ScalarType>(RestVertPosUV,ConnectivityMesh,
+                                       true,true,TRM,&FaceColorTarget);
+}
+
+void GLQuadDrawMeshUV()
+{
+
+    if (DrawSolvedForm)
+        GLDraw::DrawUVMesh<ScalarType>(SolvedVertPosUVQuad,ConnectivityMeshQuad,
+                                       true,false,GLDraw::TrQuad,
+                                       &FaceColorQuad);
+    if (DrawTargetForm)
+        GLDraw::DrawUVMesh<ScalarType>(RestVertPosUVQuad,ConnectivityMeshQuad,
+                                       true,false,GLDraw::TrQuad,
+                                       &FaceColorQuad);
+}
+
+void GLDrawData()
 {
     int display_w, display_h;
     glfwGetFramebufferSize(window, &display_w, &display_h);
@@ -999,7 +967,7 @@ void GLDrawMesh()
     glLoadIdentity();
     gluLookAt(0,0,3.5f,   0,0,0,   0,1,0);
 
-    if (!DrawRestShape)
+    if (!DrawUV)
     {
         trackball.GetView();
         trackball.Apply();
@@ -1014,7 +982,7 @@ void GLDrawMesh()
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, GL_TRUE);
 
-    if (!DrawRestShape)
+    if (!DrawUV)
     {
         GLDraw::glScale(3/TargetMeshBox.Diag());
         GLDraw::glTranslate(-TargetMeshBox.Center());
@@ -1026,88 +994,48 @@ void GLDrawMesh()
 
     glPushAttrib(GL_ALL_ATTRIB_BITS);
     glLineWidth(line_thick);
-    if (DrawRestShape)
+    if (DrawUV)
     {
-        if (DrawSolvedMesh)
-        {
-            if (has_triangle_mesh)
-                GLDraw::DrawUVMesh<ScalarType>(SolvedVertPosUV,ConnectivityMesh,
-                                               DrawWire,true,GLDraw::TRTriangle,
-                                               &FaceColorSolved);
-            else
-                GLDraw::DrawUVMesh<ScalarType>(SolvedVertPosUV,ConnectivityMesh,
-                                               DrawWire,true,GLDraw::TrQuad,
-                                               &FaceColorSolved);
-        }
         if (DrawQuadMesh)
-            GLDraw::DrawUVMesh<ScalarType>(SolvedVertPosUVQuad,ConnectivityMeshQuad,
-                                           true,false,GLDraw::TrQuad,
-                                           &FaceColorSolved);
+            GLQuadDrawMeshUV();
+
+        if (DrawInputMesh)
+            GLTriDrawMeshUV();
     }
     else
     {
 
         if (DrawQuadMesh)
-        {
-            GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPosQuad,ConnectivityMeshQuad,
-                                                SolvedFaceNormalsQuad,SolvedVertNormalQuad,
-                                                true,true,true,false,
-                                                GLDraw::TrQuad,&FaceColorQuad);
-        }
+            GLQuadDrawMesh3D();
 
-        if (DrawSolvedMesh)
-        {
-            if (has_triangle_mesh)
-                GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,ConnectivityMesh,
-                                                    SolvedFaceNormals,SolvedVertNormal,
-                                                    true,DrawWire,true,false,
-                                                    GLDraw::TRTriangle, &FaceColorSolved);
-            else
-                GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,ConnectivityMesh,
-                                                    SolvedFaceNormals,SolvedVertNormal,
-                                                    true,DrawWire,true,false,
-                                                    GLDraw::TrQuad, &FaceColorSolved);
+        if (DrawInputMesh)
+            GLTriDrawMesh3D();
 
-            GLDraw::GLDrawEdges<ScalarType>(SolvedVertPos,MotorcycleEdges,10);
-        }
-
-        if (DrawTargetMesh)
-        {
-            //GLDraw::glColor(target_mesh_color);
-            if (has_triangle_mesh)
-                GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,ConnectivityMesh,
-                                                    SolvedFaceNormals,SolvedVertNormal,
-                                                    true,DrawWire,true,false,
-                                                    GLDraw::TRTriangle, &FaceColorSolved);
-            else
-                GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,ConnectivityMesh,
-                                                    SolvedFaceNormals,SolvedVertNormal,
-                                                    true,DrawWire,true,false,
-                                                    GLDraw::TrQuad, &FaceColorSolved);
-
+        if (DrawMotorCycle)
             GLDraw::GLDrawEdges<ScalarType>(TargetVertPos,MotorcycleEdges,10);
-        }
 
         if ((DrawCrossField)&&(has_cross_field))
         {
             ScalarType scaleVal=TargetMeshBox.Diag()*(ScalarType)0.02;
-            if (DrawCross)
-                GLDraw::GLDrawCurvatureField(FaceCurvVisual,scaleVal);
+            GLDraw::GLDrawCurvatureField(FaceCurvVisual,scaleVal);
         }
 
         if (DrawConstraints)
-            DevApprox.GLDrawConstraints(CurrPatch);
-
+        {
+            if (DrawSolvedForm)
+                DevApprox.GLDrawConstraints(CurrPatch,false,false);
+            if (DrawTargetForm)
+                DevApprox.GLDrawConstraints(CurrPatch,false,true);
+        }
     }
+
     glPopAttrib();
-    //}
 }
+
 
 int main(int argc, char *argv[])
 {
 
-    //oss<<"Initialized Log Window"<<std::endl;
-    //AScene.SetOutputStream(&oss);
     if (argc<2)
     {
         std::cout<<"*** ERROR INPUT ARGUMENTS ***"<<std::endl;
@@ -1126,15 +1054,7 @@ int main(int argc, char *argv[])
     {
         has_split_patch=true;
     }
-    //    InitTriangleMeshFormQuad();
-    //    HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(SolvedVertPos,ConnectivityTris,SolvedVertPosUV);
-    //    SolvedMeshBoxUV.Init(SolvedVertPosUV);
 
-    //    DevApprox.Init();
-    //    CurrenUVDirItem=std::vector<int>(DevApprox.NumComponents,1);
-
-    //    std::cout<<"Done "<<std::endl;
-    std::cout<<"Updating Color "<<std::endl;
     UpdateColorMesh();
 
     InitGLFW_Window();
@@ -1146,8 +1066,6 @@ int main(int argc, char *argv[])
 
     trackballUV.center=Geo::Point3<float>(0, 0, 0);
     trackballUV.radius= 1;
-
-    //trackball.SetSpinnable(true);
 
     glewInit();
     // Main loop
@@ -1165,7 +1083,7 @@ int main(int argc, char *argv[])
         // Rendering
         ImGui::Render();
 
-        GLDrawMesh();
+        GLDrawData();
 
         // If you are using this code with non-legacy OpenGL header/contexts (which you should not, prefer using imgui_impl_opengl3.cpp!!),
         // you may need to backup/reset/restore other state, e.g. for current shader using the commented lines below.

@@ -18,14 +18,14 @@ class DevelopableApproximation
 {
 public:
     enum DevelopDirMode{DevDirNone,DevDirU,DevDirV};
-    enum WeightType{WTUniform,WTCotangentTarget};//,WTCotangentDevelopable};
+    enum WeightType{WTUniform,WTCotangentTarget};
     enum SolveType{STLaplacian,STNearest};
-    enum ParamType{PTArap,PTConformal};
 
     //the input mesh
-    std::vector<std::vector<int> > &ConnectivityQuad;
     std::vector<Geo::Point3<ScalarType > > &TargetVertPos;
     std::vector<Geo::Point3<ScalarType > > &SolvedVertPos;
+    std::vector<std::vector<int> > &ConnectivityQuad;
+
     //the returned UV
     std::vector<Geo::Point2<ScalarType> >  &SolvedVertPosUV;
 
@@ -41,6 +41,12 @@ public:
     //the box of the total mesh
     Geo::Box3<ScalarType> MeshBox;
 
+    //use or not rotation correction for the laplacian
+    bool RotationCorrection;
+
+    //the solve type, laplacian or neighbour
+    SolveType SType;
+
 private:
 
     //per component linear constraints on U or V
@@ -55,7 +61,6 @@ private:
     //the arap solver
     Geo::ARAP<ScalarType> ArapSolver;
 
-    ParamType PType;
 
     void AddProximityConstraints()
     {
@@ -121,22 +126,10 @@ private:
         }
     }
 
-    void UpdateParametrization()
-    {
-        bool has_param=false;
-        if (PType==PTConformal)
-            has_param=Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(SolvedVertPos,ConnectivityTris,SolvedVertPosUV);
-        else
-            has_param=Geo::UVMultiPatchParam<ScalarType>::Arap(SolvedVertPos,ConnectivityTris,SolvedVertPosUV);
-
-        assert(has_param);
-    }
-
-
     void AddDevelopConstraints(int &indexComp)
     {
         assert(indexComp>=0);
-        assert(indexComp<PerCompLinConstrU.size());
+        assert(indexComp<(int)PerCompLinConstrU.size());
 
         if (PerCompDDMode[indexComp]==DevDirU)
             LinConstr.insert(LinConstr.end(),
@@ -155,7 +148,7 @@ private:
         int Vert0=VertPair.first;
         int Vert1=VertPair.second;
         assert(Vert0>=0);
-        assert(Vert0<PerVertComp.size());
+        assert(Vert0<(int)PerVertComp.size());
         assert(Vert1>=0);
         assert(Vert1<(int)PerVertComp.size());
         assert(Vert0!=Vert1);
@@ -170,7 +163,7 @@ private:
     {
         int Vert0=Constr.LHSide[0].IndexVar;
         assert(Vert0>=0);
-        assert(Vert0<PerVertComp.size());
+        assert(Vert0<(int)PerVertComp.size());
         int RetComp=PerVertComp[Vert0];
         assert(RetComp>=0);
         //then check
@@ -216,7 +209,7 @@ private:
             {
                 int IndexV=ComponentsV[comp][i];
                 assert(IndexV>=0);
-                assert(IndexV<PerVertComp.size());
+                assert(IndexV<(int)PerVertComp.size());
 
                 //not initialized so far
                 assert(PerVertComp[IndexV]==-1);
@@ -224,7 +217,7 @@ private:
             }
 
         //then map back the constraints per component
-        int NumComponents=ComponentsF.size();
+        int NumComponents=(int)ComponentsF.size();
 
         PerCompLinConstrU.clear();
         PerCompLinConstrU.resize(NumComponents);
@@ -293,8 +286,8 @@ private:
                     int IndexV1=CurrV[j];
                     assert(IndexV0>=0);
                     assert(IndexV1>=0);
-                    assert(IndexV0<TargetVertPos.size());
-                    assert(IndexV1<TargetVertPos.size());
+                    assert(IndexV0<(int)TargetVertPos.size());
+                    assert(IndexV1<(int)TargetVertPos.size());
                     assert(IndexV0!=IndexV1);
                     //for each component
                     for (size_t c=0;c<3;c++)
@@ -311,11 +304,8 @@ private:
     }
 
 
-    bool RotationCorrection;
     ScalarType DevelWeight;
-
     WeightType WTMode;
-    SolveType SType;
     int NumComponents;
 
     ScalarType MisalignRatio(const Geo::Point3<ScalarType> &Dir0,
@@ -333,65 +323,10 @@ private:
     ScalarType GetCrossRatio(const Geo::Point3<ScalarType> &DirU,
                              const Field::CrossF<ScalarType> &Cross)
     {
-        //        std::cout<<"K0:"<<Cross.K[0]<<std::endl;
-        //        std::cout<<"K1:"<<Cross.K[1]<<std::endl;
         ScalarType Val0=MisalignRatio(DirU,Cross.D[0],fabs(Cross.K[0]));
         ScalarType Val1=MisalignRatio(DirU,Cross.D[1],fabs(Cross.K[1]));
         return (Val0+Val1);
     }
-
-//    void InitBestDevelopableDirection(const std::vector<Field::CrossF<ScalarType> > &VertCurv)
-//    {
-
-//        assert(PerCompDDMode.size()==PerCompConstrEdgeVisU.size());
-//        for (size_t i=0;i<PerCompConstrEdgeVisU.size();i++)
-//        {
-//            ScalarType RatioU=0;
-//            ScalarType RatioV=0;
-//            for (size_t j=0;j<PerCompConstrEdgeVisU[i].size();j++)
-//            {
-//                int IndexV0=PerCompConstrEdgeVisU[i][j].first;
-//                int IndexV1=PerCompConstrEdgeVisU[i][j].second;
-
-//                assert(IndexV0>=0);
-//                assert(IndexV1>=0);
-//                assert(IndexV0<TargetVertPos.size());
-//                assert(IndexV1<(int)TargetVertPos.size());
-//                assert(IndexV0<(int)VertCurv.size());
-//                assert(IndexV1<(int)VertCurv.size());
-
-//                Geo::Point3<ScalarType> DirU=TargetVertPos[IndexV0]-TargetVertPos[IndexV1];
-//                DirU.Normalize();
-//                RatioU+=GetCrossRatio(DirU,VertCurv[IndexV0]);
-//                RatioU+=GetCrossRatio(DirU,VertCurv[IndexV1]);
-//            }
-
-//            for (size_t j=0;j<PerCompConstrEdgeVisV[i].size();j++)
-//            {
-//                int IndexV0=PerCompConstrEdgeVisV[i][j].first;
-//                int IndexV1=PerCompConstrEdgeVisV[i][j].second;
-
-//                assert(IndexV0>=0);
-//                assert(IndexV1>=0);
-//                assert(IndexV0<(int)TargetVertPos.size());
-//                assert(IndexV1<(int)TargetVertPos.size());
-//                assert(IndexV0<(int)VertCurv.size());
-//                assert(IndexV1<(int)VertCurv.size());
-
-//                Geo::Point3<ScalarType> DirV=TargetVertPos[IndexV0]-TargetVertPos[IndexV1];
-//                DirV.Normalize();
-//                RatioV+=GetCrossRatio(DirV,VertCurv[IndexV0]);
-//                RatioV+=GetCrossRatio(DirV,VertCurv[IndexV1]);
-//            }
-//            //            std::cout<<"Ratio U:"<<RatioU<<std::endl;
-//            //            std::cout<<"Ratio V:"<<RatioV<<std::endl;
-//            if (RatioU>RatioV)
-//                PerCompDDMode[i]=DevDirU;
-//            else
-//                PerCompDDMode[i]=DevDirV;
-//        }
-//        //std::vector<std::pair<ScalarType,ScalarType> >
-//    }
 
     ScalarType RatioBending(const std::vector<std::pair<int,int> > &EdgesPoly)
     {
@@ -404,7 +339,7 @@ private:
 
             assert(IndexV0>=0);
             assert(IndexV1>=0);
-            assert(IndexV0<TargetVertPos.size());
+            assert(IndexV0<(int)TargetVertPos.size());
             assert(IndexV1<(int)TargetVertPos.size());
             VertNeigh[IndexV0].push_back(IndexV1);
             VertNeigh[IndexV1].push_back(IndexV0);
@@ -420,9 +355,9 @@ private:
             assert(IndexV0!=IndexV2);
             assert(IndexV0!=IndexV1);
             assert(IndexV1!=IndexV2);
-            assert(IndexV0<TargetVertPos.size());
-            assert(IndexV1<TargetVertPos.size());
-            assert(IndexV2<TargetVertPos.size());
+            assert(IndexV0<(int)TargetVertPos.size());
+            assert(IndexV1<(int)TargetVertPos.size());
+            assert(IndexV2<(int)TargetVertPos.size());
             Geo::Point3<ScalarType> P0=TargetVertPos[IndexV0];
             Geo::Point3<ScalarType> P1=TargetVertPos[IndexV1];
             Geo::Point3<ScalarType> P2=TargetVertPos[IndexV2];
@@ -433,9 +368,8 @@ private:
         return RetVal;
     }
 
-
-
-    void GLDrawConstraints(int IndexC,const Geo::Point3<ScalarType> Col,bool DrawUV=false)const
+    void GLDrawConstraints(int IndexC,const Geo::Point3<ScalarType> Col,
+                           bool DrawUV=false,bool DrawRest=false)const
     {
         assert(IndexC>=0);
         assert(IndexC<(int)PerCompConstrEdgeVisU.size());
@@ -445,26 +379,57 @@ private:
         glDisable(GL_LIGHTING);
         glLineWidth(4);
         glDepthRange(0,0.9999);
-        //glColor3f(1.f,1.f,0);
-        //GLDraw::glColor(Col);
         if (PerCompDDMode[IndexC]==DevDirU)
         {
             if (!DrawUV)
-                GLDraw::GLDrawEdges<ScalarType>(SolvedVertPos,PerCompConstrEdgeVisU[IndexC]
-                                                ,(ScalarType)4,Col);
+            {
+                if (DrawRest)
+                    GLDraw::GLDrawEdges<ScalarType>(TargetVertPos,
+                                                    PerCompConstrEdgeVisU[IndexC]
+                                                    ,(ScalarType)4,Col);
+                else
+                    GLDraw::GLDrawEdges<ScalarType>(SolvedVertPos,
+                                                    PerCompConstrEdgeVisU[IndexC]
+                                                    ,(ScalarType)4,Col);
+            }
             else
-                GLDraw::GLDrawEdges<ScalarType>(SolvedVertPosUV,PerCompConstrEdgeVisU[IndexC]
-                                                ,(ScalarType)4,Col);
+            {
+                if (DrawRest)
+                    GLDraw::GLDrawEdges<ScalarType>(RestVertPosUV,
+                                                    PerCompConstrEdgeVisU[IndexC]
+                                                    ,(ScalarType)4,Col);
+                else
+                    GLDraw::GLDrawEdges<ScalarType>(SolvedVertPosUV,
+                                                    PerCompConstrEdgeVisU[IndexC]
+                                                    ,(ScalarType)4,Col);
+
+            }
         }
 
         if (PerCompDDMode[IndexC]==DevDirV)
         {
             if (!DrawUV)
-                GLDraw::GLDrawEdges<ScalarType>(SolvedVertPos,PerCompConstrEdgeVisV[IndexC],
-                                                (ScalarType)4,Col);
+            {
+                if (DrawRest)
+                    GLDraw::GLDrawEdges<ScalarType>(TargetVertPos,
+                                                    PerCompConstrEdgeVisV[IndexC]
+                                                    ,(ScalarType)4,Col);
+                else
+                    GLDraw::GLDrawEdges<ScalarType>(SolvedVertPos,
+                                                    PerCompConstrEdgeVisV[IndexC]
+                                                    ,(ScalarType)4,Col);
+            }
             else
-                GLDraw::GLDrawEdges<ScalarType>(SolvedVertPosUV,PerCompConstrEdgeVisV[IndexC]
-                                                ,(ScalarType)4,Col);
+            {
+                if (DrawRest)
+                    GLDraw::GLDrawEdges<ScalarType>(RestVertPosUV,
+                                                    PerCompConstrEdgeVisV[IndexC]
+                                                    ,(ScalarType)4,Col);
+                else
+                    GLDraw::GLDrawEdges<ScalarType>(SolvedVertPosUV,
+                                                    PerCompConstrEdgeVisV[IndexC]
+                                                    ,(ScalarType)4,Col);
+            }
         }
         glPopAttrib();
     }
@@ -517,29 +482,23 @@ public:
         else
             UpdateClosestStep();
 
-//        if (writeDBG)
-//            std::cout<<"Updating Parametrization "<<std::endl;
-
-//        UpdateParametrization();
-
-//        if (writeDBG)
-//            std::cout<<"Global Alignment "<<std::endl;
-
         Geo::PointMatch<ScalarType>::TrasformRigidMatch(TargetVertPos,SolvedVertPos);
 
         if (writeDBG)
             std::cout<<"Done "<<std::endl;
     }
 
-    void GLDrawConstraints(int IndexSelected=-1,bool DrawUV=false)const
+    void GLDrawConstraints(int IndexSelected=-1,
+                           bool DrawUV=false,
+                           bool DrawRest=false)const
     {
         assert(PerCompConstrEdgeVisU.size()==PerCompConstrEdgeVisV.size());
-        for (size_t i=0;i<PerCompConstrEdgeVisU.size();i++)
+        for (int i=0;i<(int)PerCompConstrEdgeVisU.size();i++)
         {
             if (i==IndexSelected)
-                GLDrawConstraints(i,Geo::Point3<ScalarType>(1,0,0),DrawUV);
+                GLDrawConstraints(i,Geo::Point3<ScalarType>(1,0,0),DrawUV,DrawRest);
             else
-                GLDrawConstraints(i,Geo::Point3<ScalarType>(1,1,0),DrawUV);
+                GLDrawConstraints(i,Geo::Point3<ScalarType>(1,1,0),DrawUV,DrawRest);
         }
     }
 
@@ -549,23 +508,21 @@ public:
         SplitQuadIntoTris(TargetVertPos,ConnectivityQuad,ConnectivityTris);
         MeshBox.Init(TargetVertPos);
         InitDevConstraints();
-//        InitSeamConstraints();
     }
 
     DevelopableApproximation(std::vector<Geo::Point3<ScalarType > > &_TargetVertPos,
                              std::vector<Geo::Point3<ScalarType > > &_SolvedVertPos,
                              std::vector<std::vector<int> > &_ConnectivityQuad,
                              std::vector<Geo::Point2<ScalarType> >  &_SolvedVertPosUV):
-                             TargetVertPos(_TargetVertPos),
-                             SolvedVertPos(_SolvedVertPos),
-                             ConnectivityQuad(_ConnectivityQuad),
-                             SolvedVertPosUV(_SolvedVertPosUV)
+        TargetVertPos(_TargetVertPos),
+        SolvedVertPos(_SolvedVertPos),
+        ConnectivityQuad(_ConnectivityQuad),
+        SolvedVertPosUV(_SolvedVertPosUV)
     {
         RotationCorrection=false;
         DevelWeight=1000;
         WTMode=WTCotangentTarget;
         SType=STNearest;
-        PType=PTConformal;
         NumComponents=0;
     }
 };
