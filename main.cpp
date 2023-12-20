@@ -3,8 +3,13 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl2.h"
 #include <stdio.h>
+<<<<<<< Updated upstream
 #include <UI/orbitball.h>
 //#include "ImGuiFileBrowser.h"
+=======
+#include <UI/orbitball.h>   
+#include "ImGuiFileBrowser.h"
+>>>>>>> Stashed changes
 #ifdef __APPLE__
 #define GL_SILENCE_DEPRECATION
 #endif
