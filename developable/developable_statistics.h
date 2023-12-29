@@ -79,13 +79,13 @@ public:
             VertDistanceError[i]=(TargetVertPos[i]-SolvedVertPos[i]).Norm();
     }
 
-    void GetFaceTargetColorByUVDistortion(std::vector<Geo::Point3<ScalarType> > &FaceColor,
-                                          typename Geo::UVDistortion<ScalarType>::DistType DType)
-    {
-        ScalarType MaxV=GetMaxUVDistortionVal(DType);
-        InitUVFaceTargetDirtortion(DType);
-        Geo::GetColorByScalar<ScalarType>(UVFaceTargetDirtortion,MaxV,0,FaceColor);
-    }
+//    void GetFaceTargetColorByUVDistortion(std::vector<Geo::Point3<ScalarType> > &FaceColor,
+//                                          typename Geo::UVDistortion<ScalarType>::DistType DType)
+//    {
+//        ScalarType MaxV=GetMaxUVDistortionVal(DType);
+//        InitUVFaceTargetDirtortion(DType);
+//        Geo::GetColorByScalar<ScalarType>(UVFaceTargetDirtortion,MaxV,0,FaceColor);
+//    }
 
     void GetFaceSolvedColorByUVDistortion(std::vector<Geo::Point3<ScalarType> > &FaceColor,
                                           typename Geo::UVDistortion<ScalarType>::DistType DType)
@@ -200,11 +200,16 @@ public:
                           SolvedVertUV(_SolvedVertUV),
                           ConnectivityMesh(_ConnectivityMesh)
     {
-        MaxTHRJacDist=2;
-        MaxTHRAreaDist=0.025;
-        MaxTHREdgeDist=0.025;
-        MaxTHRAngleDist=0.025;
+        MaxTHRJacDist=4;
+        MaxTHRAreaDist=0.05;
+        MaxTHREdgeDist=0.05;
+        MaxTHRAngleDist=0.05;
         MaxTHRDistanceErr=0.05;
+//        MaxTHRJacDist=2;
+//        MaxTHRAreaDist=0.025;
+//        MaxTHREdgeDist=0.025;
+//        MaxTHRAngleDist=0.025;
+//        MaxTHRDistanceErr=0.05;
         //MaxTHRLapErr=0.25;
 
     }

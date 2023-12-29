@@ -40,6 +40,7 @@ HEADERS += $$TRACEFIELD_DIR/connectivity.h
 HEADERS += ./developable/developable_contraints.h
 HEADERS += ./developable/developable_approximation.h
 HEADERS += ./developable/developable_statistics.h
+HEADERS += ./developable/developable_patch.h
 HEADERS += $$TRACEFIELD_DIR/solve/least_squares_lin_constraint_solver.h
 
 HEADERS += CMakeLists.txt
