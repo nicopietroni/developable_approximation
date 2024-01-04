@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.1)
-project(developable_approximation)
+project(developable_solver)
 
 # Set the C++ standard to C++17
 set(CMAKE_CXX_STANDARD 17)
@@ -10,10 +10,10 @@ endif()
 
 set(IMGUI_DIR "/Users/134750/Desktop/imgui/" CACHE INTERNAL "")
 set(GLEWPATH "/Users/134750/Desktop/code/lib/glew" CACHE INTERNAL "")
-set(TRACEFIELD_DIR = "../TracingFieldLib/include" CACHE INTERNAL "")
-set(EIGENPATH  = "../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
+set(TRACEFIELD_DIR = "../../TracingFieldLib/include" CACHE INTERNAL "")
+set(EIGENPATH  = "../../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
 #set(DIRECTIONALPATH  = "../TracingFieldLib/external_lib/Directional/include/" CACHE INTERNAL "")
-set(IGLLIB  = "../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
+set(IGLLIB  = "../../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
 #set(BROWS_DIR  = "../TracingFieldLib/external_lib/FileBrowser/" CACHE INTERNAL "")
 
 include_directories(${TRACEFIELD_DIR})

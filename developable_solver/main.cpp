@@ -18,7 +18,8 @@
 #include <GL_functions/GLDrawMesh.h>
 #include <GL_functions/GLPick.h>
 //#include "developable/developable_contraints.h"
-#include "developable/developable_approximation.h"
+#include "../developable_include/developable_approximation.h"
+#include "../developable_include/developable_patch.h"
 #include <solve/linear_constraint.h>
 #include <IO/file_path_functions.h>
 #include <color_functions.h>
@@ -36,7 +37,6 @@
 #include <UV_multi_patch_param.h>
 #include <UV_utils.h>
 #include <connectivity.h>
-#include "developable/developable_patch.h"
 #include "pos3.h"
 typedef double ScalarType;
 
@@ -369,7 +369,7 @@ void TrasferDeformationFromRefined()
 void ParametrizePatches()
 {
     //    //std::cout<<"Parametrizing"<<std::endl;
-    assert((ParamType==0)||(ParamType==1));
+    assert((ParamType>=0)||(ParamType<3));
     if (ParamType==0)
     {
         HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::Arap(TargetVertPos,
@@ -377,11 +377,18 @@ void ParametrizePatches()
                                                                TargetVertPosUV,true,true,
                                                                MaxArapSteps);
     }
-    else
+    if (ParamType==1)
     {
         HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(TargetVertPos,
                                                                                 ConnectivityTriMesh,
                                                                                 TargetVertPosUV,true);
+    }
+    if (ParamType==2)
+    {
+        HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::Tutte(TargetVertPos,
+                                                                ConnectivityTriMesh,
+                                                                PatchCorners,TargetVertPosUV,
+                                                                true);
     }
 
     TriMeshBoxUV.Init(TargetVertPosUV);
@@ -413,6 +420,10 @@ std::vector<std::vector<int> > SubMeshesCorners;
 std::vector<std::vector<Geo::Point2<ScalarType> > > SubMeshVertPosUV;
 std::vector<std::vector<Field::CrossF<ScalarType> > > SubMeshCross3D,SubMeshCrossUV;
 std::vector<std::vector<std::pair<int,int>  > > SubMeshDevelopableEdges;
+
+//std::vector<Geo::Point3<ScalarType> > BorderPos;
+std::vector<Geo::Point3<ScalarType> > FixedPos;
+
 
 void PrepareSubMeshes()
 {
@@ -478,12 +489,54 @@ void PrepareSubMeshes()
         {
             int IndexV=BorderVIdx[0][i];
             assert(IndexV>=0);
-            assert(IndexV<SubMeshesVertPos3D[c].size());
+            assert(IndexV<(int)SubMeshesVertPos3D[c].size());
             Geo::Point3<ScalarType> CurrP=SubMeshesVertPos3D[c][IndexV];
             if (CornerPosSet.count(CurrP)==0)continue;
             SubMeshesCorners.back().push_back(IndexV);
         }
     }
+
+
+    FixedPos.clear();
+    //BorderPos.clear();
+
+//    std::vector<size_t> BorderV;
+//    Geo::getBorderVert(ConnectivityTriMesh,NextFTriM,BorderV);
+//    std::map<Geo::Point3<ScalarType>,int> BorderCount;
+//    for (size_t i=0;i<BorderV.size();i++)
+//    {
+//        Geo::Point3<ScalarType> P=TargetVertPos[BorderV[i]];
+//        BorderCount[P]++;
+//    }
+
+//    for (size_t i=0;i<BorderV.size();i++)
+//    {
+//        Geo::Point3<ScalarType> P=TargetVertPos[BorderV[i]];
+//        assert(BorderCount.count(P)>0);
+//        if(BorderCount[P]==1)BorderPos.push_back(P);
+//    }
+
+    std::vector<Geo::Point3<ScalarType > > TestVertPos=TargetVertPos;
+    std::vector<std::vector<int> > TestConnectivityTriMesh=ConnectivityTriMesh;
+    RemoveDuplicatedVert(TestVertPos,TestConnectivityTriMesh);
+
+    std::vector<size_t> BorderV1;
+    std::vector<std::vector<int> > NextF;
+    std::vector<std::vector<int> > NextE;
+    Geo::getFFAdjacency(TestConnectivityTriMesh,NextF,NextE);
+    Geo::getBorderVert(TestConnectivityTriMesh,NextFTriM,BorderV1);
+    for (size_t i=0;i<BorderV1.size();i++)
+    {
+        Geo::Point3<ScalarType> CurrP=TestVertPos[BorderV1[i]];
+        if (CornerPosSet.count(CurrP)>0)FixedPos.push_back(CurrP);
+    }
+//    std::set<Geo::Point3<ScalarType> > BorderPosSet(BorderPos.begin(),BorderPos.end());
+//    for (size_t i=0;i<PatchCorners.size();i++)
+//    {
+//        Geo::Point3<ScalarType> CurrP=TargetVertPos[PatchCorners[i]];
+//        if (BorderPosSet.count(CurrP)==0)continue;
+//        FixedPos.push_back(CurrP);
+//    }
 }
 
 //std::vector<Geo::Segment2<ScalarType> > SampledSeg;
@@ -540,6 +593,51 @@ void PrepareSubMeshes()
 //    //    UpdateColorMesh();
 //}
 
+//std::vector<Geo::Segment2<ScalarType> > SampledSeg
+std::vector<std::vector<std::vector<Geo::Segment2<ScalarType> > > > PatchSegmentsGroups;
+std::vector<std::vector<std::vector<Geo::Segment2<ScalarType> > > > PatchSegmentsSide;
+
+int CurrG=0;
+void GLDrawSegmentGroup()
+{
+    for (size_t i=0;i<PatchSegmentsGroups.size();i++)
+    {
+        int LocGroup=(CurrG % PatchSegmentsGroups[i].size() );
+        for (size_t j=0;j<PatchSegmentsGroups[i][LocGroup].size();j++)
+        {
+            Geo::Segment2<ScalarType> Seg=PatchSegmentsGroups[i][LocGroup][j];
+            GLDraw::GLDrawSegment<ScalarType>(Seg.P(0),Seg.P(1),2);
+        }
+        for (size_t j=0;j<PatchSegmentsSide[i][LocGroup].size();j++)
+        {
+            Geo::Segment2<ScalarType> Seg=PatchSegmentsSide[i][LocGroup][j];
+            GLDraw::GLDrawSegment<ScalarType>(Seg.P(0),Seg.P(1),20);
+        }
+    }
+}
+
+void TestSegments()
+{
+    //then cycle over each component
+    int NumComponents=SubMeshesVertPos3D.size();
+    SubMeshDevelopableEdges.resize(NumComponents);
+
+    PatchSegmentsGroups.clear();
+    PatchSegmentsSide.clear();
+    ScalarType StepSize=TriMeshBox.Diag()*0.01;
+    for (int c=0;c<NumComponents;c++)
+    {
+        PatchSegmentsGroups.resize(PatchSegmentsGroups.size()+1);
+        PatchSegmentsSide.resize(PatchSegmentsSide.size()+1);
+        DevelopablePatch<ScalarType>::SampleSegGroups(SubMeshVertPosUV[c],
+                                                 SubMeshesFaces[c],
+                                                 SubMeshesCorners[c],
+                                                 StepSize,
+                                                 PatchSegmentsSide[c],
+                                                 PatchSegmentsGroups[c]);
+    }
+}
+
 void RefineDevelopability()
 {
     RefinedSolvedVertPos.clear();
@@ -566,7 +664,7 @@ void RefineDevelopability()
         Geo::Box2<ScalarType> UVBoxC;
         UVBoxC.Init(SubMeshVertPosUV[c]);
         std::vector<std::pair<int,int> > NewEdges;
-        ScalarType RefStep=UVBoxC.Diag()*0.05;
+        ScalarType RefStep=UVBoxC.Diag()*0.02;
 
         std::string PatchPath="patch_ruling_"+std::to_string(c)+".txt";
         DevelopablePatch<ScalarType>::RefinePatch(SubMeshesVertPos3D[c],SubMeshVertPosUV[c],
@@ -641,7 +739,7 @@ void RefineDevelopability()
 void Optimize()
 {
     std::cout<<"Initializing Constraints"<<std::endl;
-    DevApprox.Init();
+    DevApprox.Init(FixedPos);
 
     std::cout<<"solving"<<std::endl;
     DevApprox.Solve();
@@ -1280,6 +1378,7 @@ void SetRenderBar()
 
     ImGui::Checkbox("Draw Contraints", &DrawConstraints);
     ImGui::Checkbox("Show Field", &DrawCrossField);
+    ImGui::InputInt("Group",&CurrG);
 
     if (SubMeshesVertPos3D.size()>0)
     {
@@ -1324,7 +1423,8 @@ void SetRenderBar()
     //    }
 
     static const char* itemsPar[] = { "ARAP",
-                                      "Conformal"};
+                                      "Conformal",
+                                      "Tutte"};
 
     ImGui::SetNextItemWidth(100.0f);
     ImGui::Combo("UV Type", &ParamType, itemsPar, IM_ARRAYSIZE(itemsPar));
@@ -1348,7 +1448,10 @@ void SetRenderBar()
     {
         PrepareSubMeshes();
     }
-
+    if (ImGui::Button("Test Segment"))
+    {
+        TestSegments();
+    }
     if (ImGui::Button("Refine Developability"))
     {
         if (HasUVMapping)
@@ -1516,6 +1619,8 @@ void GLTriDrawMesh3D()
 void GLTriDrawMeshUV()
 {
 
+    GLDrawSegmentGroup();
+
     GLDraw::TypeRendMesh TRM=GLDraw::TRTriangle;
     //    if (!has_triangle_mesh)
     //        TRM=GLDraw::TrQuad;
@@ -1527,13 +1632,13 @@ void GLTriDrawMeshUV()
         {
             if (DrawInputMesh)
             {
-                GLDraw::GLDrawBorders<ScalarType>(SolvedVertPosUV,ConnectivityTriMesh,NextFTriM,(ScalarType)20);
+                //GLDraw::GLDrawBorders<ScalarType>(SolvedVertPosUV,ConnectivityTriMesh,NextFTriM,(ScalarType)20);
                 GLDraw::DrawUVMesh<ScalarType>(SolvedVertPosUV,ConnectivityTriMesh,
                                                true,true,TRM,&FaceColorSolved);
             }
             if (DrawRefinedMesh)
             {
-                GLDraw::GLDrawBorders<ScalarType>(RefinedSolvedVertPosUV,RefinedConnectivityTriMesh,NextFTriRefM,(ScalarType)20);
+                //GLDraw::GLDrawBorders<ScalarType>(RefinedSolvedVertPosUV,RefinedConnectivityTriMesh,NextFTriRefM,(ScalarType)20);
                 GLDraw::DrawUVMesh<ScalarType>(RefinedSolvedVertPosUV,RefinedConnectivityTriMesh,true,true,TRM);
             }
         }
@@ -1541,13 +1646,13 @@ void GLTriDrawMeshUV()
         {
             if (DrawInputMesh)
             {
-                GLDraw::GLDrawBorders<ScalarType>(TargetVertPosUV,ConnectivityTriMesh,NextFTriM,(ScalarType)20);
+                //GLDraw::GLDrawBorders<ScalarType>(TargetVertPosUV,ConnectivityTriMesh,NextFTriM,(ScalarType)20);
                 GLDraw::DrawUVMesh<ScalarType>(TargetVertPosUV,ConnectivityTriMesh,
                                                true,true,TRM,&FaceColorTarget);
             }
             if (DrawRefinedMesh)
             {
-                GLDraw::GLDrawBorders<ScalarType>(RefinedTargetVertPosUV,RefinedConnectivityTriMesh,NextFTriRefM,(ScalarType)20);
+                //GLDraw::GLDrawBorders<ScalarType>(RefinedTargetVertPosUV,RefinedConnectivityTriMesh,NextFTriRefM,(ScalarType)20);
                 GLDraw::DrawUVMesh<ScalarType>(RefinedTargetVertPosUV,RefinedConnectivityTriMesh,true,true,TRM);
             }
         }

@@ -3,17 +3,10 @@
 
 #include <connectivity.h>
 #include <point3.h>
-//#include <arap.h>
-//#include <UV_multi_patch_param.h>
-//#include "GL_functions/GLDrawMesh.h"
-//#include "developable_contraints.h"
 #include <box3.h>
 #include <laplacian_solve.h>
-//#include <best_rotation.h>
 #include <cotangent.h>
 #include <solve/least_squares_lin_constraint_solver.h>
-//#include <Space_Query/triangle_grid_3D.h>
-
 template <class ScalarType>
 class DevelopableApproximation
 {
@@ -33,6 +26,8 @@ public:
     ScalarType PoximityWeight;
     ScalarType DevelWeight;
     ScalarType WeightSeamConstr;
+    ScalarType WeightFixedConstr;
+    ScalarType WeightBorderSmooth;
 
 private:
 
@@ -115,10 +110,25 @@ private:
         }
     }
 
-    void AddProximityConstraints()
+    void AddProximityConstraints(const std::vector<Geo::Point3<ScalarType> > &FixedPos)
     {
+        std::set<Geo::Point3<ScalarType> > FixedPosSet(FixedPos.begin(),FixedPos.end());
         for (size_t i=0;i<TargetVertPos.size();i++)
         {
+            if (FixedPosSet.count(TargetVertPos[i])>0)
+            {
+                for (size_t j=0;j<3;j++)
+                {
+                    Geo::LinearConstraint<ScalarType> Constr;
+                    Constr.RHSide=TargetVertPos[i].V(j);
+                    Constr.Weight=WeightFixedConstr;
+                    Geo::VarTerm<ScalarType> Var(i,j,1);
+                    Constr.LHSide.push_back(Var);
+                    LinConstr.push_back(Constr);
+                }
+                continue;
+            }
+
             if (!HasDevelopConstr[i])continue;
             for (size_t j=0;j<3;j++)
             {
@@ -222,6 +232,34 @@ private:
         }
     }
 
+    void AddBoundarySmoothConstr()//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos)
+    {
+        std::vector<std::pair<int,int> > BorderE;
+        Geo::getBorderEdges(ConnectivityMesh,BorderE);
+
+        //std::set<Geo::Point3<ScalarType> > BoundaryPosSet(BoundaryPos.begin(),BoundaryPos.end());
+
+        for (size_t i=0;i<BorderE.size();i++)
+        {
+            int IndexV0=BorderE[i].first;
+            int IndexV1=BorderE[i].second;
+//            Geo::Point3<ScalarType> P0=TargetVertPos[IndexV0];
+//            Geo::Point3<ScalarType> P1=TargetVertPos[IndexV1];
+//            if (BoundaryPosSet.count(P0)>0)continue;
+//            if (BoundaryPosSet.count(P1)>0)continue;
+            for (size_t c=0;c<3;c++)
+            {
+                Geo::LinearConstraint<ScalarType> Constr;
+                Constr.Weight=WeightBorderSmooth;
+                Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0,c,1));
+                Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1,c,-1));
+                Constr.RHSide=0;
+                LinConstr.push_back(Constr);
+                //std::cout<<"ADDDED"<<std::endl;
+            }
+        }
+    }
+
 public:
 
     void Solve()
@@ -245,14 +283,16 @@ public:
         }
     }
 
-    void Init()
+    void Init(//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos,
+              const std::vector<Geo::Point3<ScalarType> > &ToFixPos)
     {
         InitHasDevelopConstr();
         LinConstr.clear();
         AddDevelopConstraints();
-        AddProximityConstraints();
+        AddProximityConstraints(ToFixPos);
         AddSeamConstraints();
         AddLaplacianConstraints();
+        AddBoundarySmoothConstr();//BoundaryPos);
     }
 
     DevelopableApproximation(std::vector<Geo::Point3<ScalarType > > &_TargetVertPos,
@@ -265,10 +305,12 @@ public:
         DevelopEdges(_DevelopEdges)
     {
 
-        LaplacianWeight=0.001;
-        PoximityWeight=0.001;
-        DevelWeight=1000;
-        WeightSeamConstr=1000;
+        LaplacianWeight=0.1;//0.001;
+        PoximityWeight=0.1;//0.001;
+        WeightBorderSmooth=0.4;//0.001;
+        DevelWeight=1000000;
+        WeightSeamConstr=100;
+        WeightFixedConstr=1;
     }
 };
 #endif
