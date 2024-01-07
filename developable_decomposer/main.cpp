@@ -124,7 +124,7 @@ int OldCol=CurrCol;
 
 Geo::Point3<ScalarType> mesh_color(0.79, 0.9, 0.87);
 
-Geo::PatchDecomposer<ScalarType> PDeco(PatchM,PathSampl);
+Geo::PatchDecomposer<ScalarType> PDeco(PatchM,PathSampl,VertCurv,FaceCurv);
 
 std::vector<Geo::Point3<ScalarType> > SidesMidP;
 //for debugging the marked parts
@@ -133,8 +133,6 @@ std::vector<Geo::Point3<ScalarType> > SidesMidP;
 int failed_trace=0;
 int tested_trace=0;
 
-//bool single_boundary_cond=true;
-//bool disk_like_cond=true;
 bool single_sing_cond=false;
 bool match_sing_cond=false;
 bool developability_cond=true;
@@ -165,42 +163,15 @@ int old_MaxSides=MaxSides;
 ScalarType MaxDevErr=0;
 ScalarType OldMaxDevErr=MaxDevErr;
 
-//void UpdateColor()
-//{
-//    bool has_uv=false;
-//    std::vector<ScalarType> FaceVal;
+//Geo::SingleBoundaryCondition<ScalarType> SingCond;
+//Geo::DiskLikeCondition<ScalarType> DiskCond;
+Geo::SingleSingularityCondition<ScalarType> SingleSingCond;
+Geo::MathchSingularityCondition<ScalarType> MatchSingCond;
 
-//    switch(CurrCol) {
-//    case 0:
-//        FaceCol=std::vector<Geo::Point3<ScalarType> >(Connectivity.size(),mesh_color);
-//        break;
-//    case 1:
-//        PatchM.GetColorFaceByPatch(FaceCol);
-//        break;
-//    case 2:
-//        PatchM.GetColorFaceIfDiskLike(FaceCol);
-//        break;
-//    case 3:
-//        PatchM.GetColorByValence(FaceCol);
-//        break;
-//    case 4:
-//        PatchM.GetColorByMatchSingularity(FaceCol);
-//        break;
-//    case 5:
-//        PDeco.GetColorBySolvedPatches(FaceCol);
-//        break;
-//    case 6:
-//        has_uv=PDeco.GetConditionPerFaceScalar(FaceVal,std::string("uv_distortion"));
-//        if (has_uv)
-//        {
-//            Geo::GetColorByScalar<ScalarType>(FaceVal,max_uvDist,0,FaceCol);
-//        }
-//        break;
-//    default:
-//        FaceCol=std::vector<Geo::Point3<ScalarType> >(Connectivity.size(),mesh_color);
-//        // code block
-//    }
-//}
+Geo::NumSidesCondition<ScalarType> SideCond;
+DevelopabilityCondition<ScalarType> DevCond(SolvedVertPos,SolvedFaces);
+
+bool Do_remove=true;
 
 void UpdateColor()
 {
@@ -228,9 +199,12 @@ void UpdateColor()
         break;
     case 6:
         has_uv=PDeco.GetConditionPerFaceScalar(FaceVal,std::string("developability"));
+        //Geo::GetColorByScalar<ScalarType>(DevCond.SolvedFaceDistances,DevCond.MaxErr,0,FaceCol);
         if (has_uv)
         {
-            Geo::GetColorByScalar<ScalarType>(FaceVal,MeshBox.Diag()*MaxDevErr,0,FaceCol);
+            //DevCond.
+            //Geo::GetColorByScalar<ScalarType>(FaceVal,DevCond.MaxErr,0,FaceCol);
+            Geo::GetColorByScalar<ScalarType>(DevCond.SolvedFaceDistances,DevCond.MaxErr,0,FaceCol);
         }
         break;
     default:
@@ -256,8 +230,8 @@ void InitGraph()
 bool UpdateConditions()
 {
     bool has_changed=false;
-//    has_changed|=old_single_boundary_cond!=single_boundary_cond;
-//    has_changed|=old_disk_like_cond!=disk_like_cond;
+    //    has_changed|=old_single_boundary_cond!=single_boundary_cond;
+    //    has_changed|=old_disk_like_cond!=disk_like_cond;
     has_changed|=old_single_sing_cond!=single_sing_cond;
     has_changed|=old_match_sing_cond!=match_sing_cond;
     has_changed|=old_developability_cond!=developability_cond;
@@ -265,8 +239,8 @@ bool UpdateConditions()
     has_changed|=old_MaxSides!=MaxSides;
     has_changed|=OldMaxDevErr!=MaxDevErr;
 
-//    old_single_boundary_cond=single_boundary_cond;
-//    old_disk_like_cond=disk_like_cond;
+    //    old_single_boundary_cond=single_boundary_cond;
+    //    old_disk_like_cond=disk_like_cond;
     old_single_sing_cond=single_sing_cond;
     old_match_sing_cond=match_sing_cond;
     old_MinSides=MinSides;
@@ -277,12 +251,7 @@ bool UpdateConditions()
     return has_changed;
 }
 
-Geo::SingleBoundaryCondition<ScalarType> SingCond;
-Geo::DiskLikeCondition<ScalarType> DiskCond;
-Geo::SingleSingularityCondition<ScalarType> SingleSingCond;
-Geo::MathchSingularityCondition<ScalarType> MatchSingCond;
-Geo::NumSidesCondition<ScalarType> SideCond;
-DevelopabilityCondition<ScalarType> DevCond(SolvedVertPos,SolvedFaces);
+
 
 #define DEV_INTERVAL 0.02
 
@@ -291,10 +260,11 @@ void InitConditions()
     std::cout<<"INIT CONDITIONS"<<std::endl;
     PDeco.ClearConditions();
 
-//    if (single_boundary_cond)
-//        PDeco.AddCondition(&SingCond);
-//    if (disk_like_cond)
-//        PDeco.AddCondition(&DiskCond);
+    //    if (single_boundary_cond)
+    //        PDeco.AddCondition(&SingCond);
+    //    if (disk_like_cond)
+    //        PDeco.AddCondition(&DiskCond);
+
     if (single_sing_cond)
         PDeco.AddCondition(&SingleSingCond);
     if (match_sing_cond)
@@ -303,6 +273,7 @@ void InitConditions()
     {
         PDeco.AddCondition(&SideCond);
     }
+
     if (developability_cond)
     {
         DevCond.Init(MeshBox.Diag()*MaxDevErr,MeshBox.Diag()*DEV_INTERVAL);
@@ -333,19 +304,42 @@ void UpdateDevelopableColor()
     assert(DevCond.SolvedFaceDistances.size()==SolvedFaces.size());
     if (DevCond.SolvedFaceDistances.size()==0)return;
 
-    std::cout<<"Size Distances:"<<DevCond.SolvedFaceDistances.size()<<std::endl;
+    //std::cout<<"Size Distances:"<<DevCond.SolvedFaceDistances.size()<<std::endl;
 
     std::vector<ScalarType>::iterator maxElement = std::max_element(DevCond.SolvedFaceDistances.begin(),
                                                                     DevCond.SolvedFaceDistances.end());
-    ScalarType Maxv=(*maxElement);
-    std::cout<<"MAX V:"<<Maxv<<std::endl;
-    Geo::GetColorByScalar<ScalarType>(DevCond.SolvedFaceDistances,Maxv,0,SolvedFacesColor);
+    //ScalarType Maxv=(*maxElement);
+    //std::cout<<"MAX V:"<<Maxv<<std::endl;
+    Geo::GetColorByScalar<ScalarType>(DevCond.SolvedFaceDistances,DevCond.MaxErr,0,SolvedFacesColor);
 }
 
 void InitTracing()
 {
     //PathN.clear();
     PathSampl.Init();
+}
+
+void ReupdateDevelopFromScratch()
+{
+    DevCond.MaxErr=MeshBox.Diag()*MaxDevErr;
+    DevCond.UpdateAllPatches(PatchM);
+    bool hasUpd=DevCond.UpdateGlobalData(PatchM);
+
+    if (hasUpd)
+    {
+        std::cout<<"updated correctly"<<std::endl;
+        DrawSelectedPaths=false;
+        showMesh=false;
+        showDevelopable=true;
+        showDevelopableConstraints=true;
+    }
+    else
+        std::cout<<"NOT updated"<<std::endl;
+
+    Geo::getFFAdjacency(SolvedFaces,NextFSolved,NextESolved);
+    Geo::ComputeNormals(SolvedVertPos,SolvedFaces,
+                        FaceNormalsSolved,VertNormalsSolved);
+    UpdateDevelopableColor();
 }
 
 void AddAllPaths(bool upd_patches=true)
@@ -427,9 +421,12 @@ void LoadMesh(const std::string &path)
         std::cout<<"Mesh not loaded"<<std::endl;
 
     SolvedVertPos=VertPos;
-    //    NextFSolved=NextF;
-    //    NextESolved=NextE;
-
+    SolvedFaces=Connectivity;
+    NextFSolved=NextF;
+    NextESolved=NextE;
+    FaceNormalsSolved=FaceNormals;
+    VertNormalsSolved=VertNormals;
+    SolvedFacesColor=std::vector<Geo::Point3<ScalarType > >(SolvedFaces.size(),Geo::Point3<ScalarType >(0.8,0.8,0.8));
     UpdateColor();
 }
 
@@ -692,87 +689,93 @@ void SetFieldBar()
     ImGui::End();
 }
 
+void UpdateColorsAfterPathChange()
+{
+    PathColors.resize(PathSampl.SelectedPaths.size());
+    Geo::ScatterColor<ScalarType>(PathColors);
+
+    Geo::getFFAdjacency(SolvedFaces,NextFSolved,NextESolved);
+    Geo::ComputeNormals(SolvedVertPos,SolvedFaces,
+                        FaceNormalsSolved,VertNormalsSolved);
+    UpdateDevelopableColor();
+
+    UpdateColor();
+}
+
 void SetDecomposeBar()
 {
     ImGui::Begin("Decompose",NULL,ImGuiWindowFlags_AlwaysAutoResize);       // Create a window called "Hello, world!" and append into it.
 
-    ImGui::TextColored(ImVec4(1, 0, 1, 1), "DEVELOP TEST");
-    if (ImGui::Button("Update Patches Tests"))
+//    ImGuiStyle& style = ImGui::GetStyle();
+//    ImVec4 defaultButtonColor = style.Colors[ImGuiCol_Button];
+//    style.Colors[ImGuiCol_Button] = ImVec4(1, 0, 1, 1.0f);
+//    style.Colors[ImGuiCol_ButtonHovered] =  ImVec4(1, 0, 1, 1.0f);
+//    style.Colors[ImGuiCol_ButtonActive] =  ImVec4(1, 0, 1, 1.0f);
+    if (ImGui::Button("BATCH PROCESS"))
     {
-        DevCond.MaxErr=MeshBox.Diag()*MaxDevErr;
-        DevCond.UpdateAllPatches(PatchM);
-        bool hasUpd=DevCond.UpdateGlobalData(PatchM);
+        // Record the start time
+        auto start_time = std::chrono::high_resolution_clock::now();
 
-        if (hasUpd)
-        {
-            std::cout<<"updated correctly"<<std::endl;
-            DrawSelectedPaths=false;
-            showMesh=false;
-            showDevelopable=true;
-            showDevelopableConstraints=true;
-        }
-        else
-            std::cout<<"NOT updated"<<std::endl;
+        if (!has_cross_field)
+            InitFieldByCurvature();
 
-        Geo::getFFAdjacency(SolvedFaces,NextFSolved,NextESolved);
-        Geo::ComputeNormals(SolvedVertPos,SolvedFaces,
-                            FaceNormalsSolved,VertNormalsSolved);
-        UpdateDevelopableColor();
+        SmoothGlobal();
+        InitGraph();
+        InitTracing();
+        InitPatches();
+        PDeco.Decompose(Do_remove);
+        SmoothPaths();
+        ReupdateDevelopFromScratch();
+        UpdateColorsAfterPathChange();
+
+        showDevelopable=true;
+        showDevelopableConstraints=true;
+        showSing=false;
+        showCross=false;
+
+        // Perform some operation or instructions
+
+        // Record the end time
+        auto end_time = std::chrono::high_resolution_clock::now();
+
+        // Calculate the elapsed time in milliseconds
+        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time);
+        double elapsed_time = duration.count() / 1000.0;  // Convert to milliseconds
+
+        std::cout << "Elapsed time: " << elapsed_time << " milliseconds" << std::endl;
+
+        has_graph=true;
+        has_init_patches=true;
+
     }
+//    style.Colors[ImGuiCol_Button] = defaultButtonColor;
+//    style.Colors[ImGuiCol_ButtonHovered] =  defaultButtonColor;
+//    style.Colors[ImGuiCol_ButtonActive] =  defaultButtonColor;
 
-    ImGui::TextColored(ImVec4(1, 0, 1, 1), "INIT");
-    if (!has_cross_field){
-        ImGui::End();
-        return;
-    }
+    ImGui::TextColored(ImVec4(1, 0, 1, 1), "GRAPH");
+
     ImGui::SliderFloat("Drift",&drift_penalty, 0, 1000);
     ImGui::SliderFloat("Max Angle",&maxAngle, 0, 90);
     ImGui::InputInt("Diffuse Step",&diffuse_step);
 
-    if (ImGui::Button("Init Graph"))
-    {
-        InitGraph();
-        has_graph=true;
-        showCross=false;
-    }
-    if (!has_graph){
-        ImGui::End();
-        return;
-    }
 
-    ImGui::InputInt("Initial Sample",&PathSampl.NumSamples);
-    if (ImGui::Button("Init Tracing"))
-    {
-        InitTracing();
-        InitPatches();
-        has_init_patches=true;
-    }
-    if (!has_init_patches){
-        ImGui::End();
-        return;
-    }
     //    if (ImGui::Button("Init Patches"))
     //    {
     //        InitPatches();
     //    }
 
     ImGui::Separator();
-    ImGui::TextColored(ImVec4(1, 0, 1, 1), "PATH SAMPLING");
-
-    ImGui::Checkbox("Dynamic Update", &PathSampl.dynamicUpdates);
-    ImGui::Checkbox("Only Where Needed", &PDeco.add_only_where_needed);
-    ImGui::Checkbox("Stop When Solved", &PDeco.stop_when_solved);
-
+    ImGui::TextColored(ImVec4(1, 0, 1, 1), "DECOMPOSITION");
 
     ImGui::TextColored(ImVec4(0, 0, 1, 1), "structure");
     ImGui::Checkbox("Darts", &PDeco.allow_darts);
     ImGui::SameLine();
     ImGui::Checkbox("Concave", &PDeco.allow_concave);
 
-//    ImGui::TextColored(ImVec4(0, 0, 1, 1), "topology");
-//    ImGui::Checkbox("1 Boundary", &single_boundary_cond);
-//    ImGui::SameLine();
-//    ImGui::Checkbox("Disk Like", &disk_like_cond);
+    //    ImGui::TextColored(ImVec4(0, 0, 1, 1), "topology");
+    //    ImGui::Checkbox("1 Boundary", &single_boundary_cond);
+    //    ImGui::SameLine();
+    //    ImGui::Checkbox("Disk Like", &disk_like_cond);
 
     ImGui::TextColored(ImVec4(0, 0, 1, 1), "singularity");
     ImGui::Checkbox("1 Sing Patch", &single_sing_cond);
@@ -789,6 +792,8 @@ void SetDecomposeBar()
     ImGui::TextColored(ImVec4(0, 0, 1, 1), "developability");
     ImGui::Checkbox("Developability", &developability_cond);
     float MaxDevErrf=(float)MaxDevErr;
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(100);
     ImGui::InputFloat("Max Dev Error", &MaxDevErrf);
     MaxDevErr=(ScalarType)MaxDevErrf;
 
@@ -851,6 +856,51 @@ void SetDecomposeBar()
 
     //    if (ImGui::Button("Add All Paths"))
     //        AddAllPaths();
+    ImGui::Checkbox("Dynamic Update", &PathSampl.dynamicUpdates);
+    ImGui::SameLine();
+    ImGui::Checkbox("Only Needed", &PDeco.add_only_where_needed);
+
+    ImGui::Checkbox("Dynamic Smooth", &PDeco.dynamic_smooth);
+    ImGui::SameLine();
+    ImGui::Checkbox("Final Remove", &Do_remove);
+
+    ImGui::Separator();
+
+    ImGui::TextColored(ImVec4(1, 0, 1, 1), "PROCESS PIPELINE");
+
+    if (!has_cross_field){
+        ImGui::End();
+        return;
+    }
+
+    if (ImGui::Button("Init Graph"))
+    {
+        InitGraph();
+        has_graph=true;
+        showCross=false;
+    }
+
+    ImGui::SetNextItemWidth(100);
+    ImGui::InputInt("Samples",&PathSampl.NumSamples);
+    if (!has_graph){
+        ImGui::End();
+        return;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Init Tracing"))
+    {
+        InitTracing();
+        InitPatches();
+        has_init_patches=true;
+    }
+    if (!has_init_patches){
+        ImGui::End();
+        return;
+    }
+
+
+//    ImGui::SameLine();
+//    ImGui::Checkbox("Stop When Solved", &PDeco.stop_when_solved);
 
     if (ImGui::Button("Add Next"))
     {
@@ -858,39 +908,37 @@ void SetDecomposeBar()
         bool solved=false;
         PDeco.AddNext(solved,terminated);
 
-        PathColors.resize(PathSampl.SelectedPaths.size());
-        Geo::ScatterColor<ScalarType>(PathColors);
-
-        Geo::getFFAdjacency(SolvedFaces,NextFSolved,NextESolved);
-        Geo::ComputeNormals(SolvedVertPos,SolvedFaces,
-                            FaceNormalsSolved,VertNormalsSolved);
-        UpdateDevelopableColor();
-
-        UpdateColor();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Resample"))
-    {
-        PDeco.RetraceOnUnsolved();
+        UpdateColorsAfterPathChange();
     }
     ImGui::SameLine();
     if (ImGui::Button("Remove"))
     {
         PDeco.RemoveNextIfPossible();
 
-
-        PathColors.resize(PathSampl.SelectedPaths.size());
-        Geo::ScatterColor<ScalarType>(PathColors);
-
-        Geo::getFFAdjacency(SolvedFaces,NextFSolved,NextESolved);
-        Geo::ComputeNormals(SolvedVertPos,SolvedFaces,
-                            FaceNormalsSolved,VertNormalsSolved);
-        UpdateDevelopableColor();
-
-        PathColors.resize(PathSampl.SelectedPaths.size());
-        Geo::ScatterColor<ScalarType>(PathColors);
-        UpdateColor();
+        UpdateColorsAfterPathChange();
     }
+    ImGui::SameLine();
+    if (ImGui::Button("Resample"))
+    {
+        PDeco.RetraceOnUnsolved();
+    }
+
+    if (ImGui::Button("BATCH DECOMPOSE"))
+    {
+        PDeco.Decompose(Do_remove);
+        UpdateColorsAfterPathChange();
+    }
+
+    ImGui::SetNextItemWidth(100);
+    ImGui::InputInt("Smooth Steps",&smooth_steps);
+    ImGui::SameLine();
+    if (ImGui::Button("Smooth"))
+        SmoothPaths();
+    if (ImGui::Button("Update Develop"))
+    {
+        ReupdateDevelopFromScratch();
+    }
+
     //    ImGui::Separator();
     //    ImGui::TextColored(ImVec4(1, 0, 1, 1), "DEVELOP TEST");
     //    if (ImGui::Button("Update All"))
@@ -944,9 +992,9 @@ void SetExportBar()
 {
     ImGui::Begin("Export",NULL,ImGuiWindowFlags_AlwaysAutoResize);       // Create a window called "Hello, world!" and append into it.
 
-    ImGui::InputInt("Smooth Steps",&smooth_steps);
-    if (ImGui::Button("Smooth"))
-        SmoothPaths();
+//    ImGui::InputInt("Smooth Steps",&smooth_steps);
+//    if (ImGui::Button("Smooth"))
+//        SmoothPaths();
 
     if (ImGui::Button("Extract Dual"))
         Geo::DualPatch<ScalarType>::ExtractDual(VertPos,Connectivity,PatchM,SidesMidP);
@@ -1013,25 +1061,35 @@ void GLDrawMesh()
     GLDraw::glScale(3/MeshBox.Diag());
     GLDraw::glTranslate(-MeshBox.Center());
 
-    if (showMesh)
-    {
-        //glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w, mesh_color.z * mesh_color.w, mesh_color.w);
-        glPushAttrib(GL_ALL_ATTRIB_BITS);
-        glLineWidth(line_thick);
-        GLDraw::DrawSurfaceMesh<ScalarType>(VertPos,Connectivity,FaceNormals,VertNormals,true,true,true,false,GLDraw::TRTriangle,&FaceCol);
-        glPopAttrib();
-    }
 
     if (showDevelopable)
     {
         //        Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
-        Geo::Point3<ScalarType> solved_mesh_color(0.9,0.79, 0.87);
+        glPushAttrib(GL_ALL_ATTRIB_BITS);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_LIGHTING);
+        glEnable(GL_LIGHT0);
+
+        glEnable(GL_LIGHTING);
+        glEnable(GL_LIGHT0);
+
+        GLfloat light_specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
+        glLightfv(GL_LIGHT0, GL_SPECULAR, light_specular);
+
+        // Set up material properties
+        GLfloat material_specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
+        GLfloat shininess = 10.0f;
+        glMaterialfv(GL_FRONT, GL_SPECULAR, material_specular);
+        glMaterialf(GL_FRONT, GL_SHININESS, shininess);
+
+        Geo::Point3<ScalarType> solved_mesh_color(0.7,0.7, 0.7);
         GLDraw::glColor(solved_mesh_color);
 
         GLDraw::GLDrawBorders<ScalarType>(SolvedVertPos,SolvedFaces,NextFSolved,(ScalarType)20);
         GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,SolvedFaces,
                                             FaceNormalsSolved,VertNormalsSolved,
-                                            true,true,true,false,GLDraw::TRTriangle,&SolvedFacesColor);
+                                            true,false,true,false,GLDraw::TRTriangle);//&SolvedFacesColor);
+        glPopAttrib();
     }
 
     if (showDevelopableConstraints)
@@ -1039,6 +1097,15 @@ void GLDrawMesh()
         GLDraw::GLDrawEdges<ScalarType>(DevCond.RefinedSolvedPos3D,
                                         DevCond.SolvedDevelopabilityEdges,
                                         10,Geo::Point3<ScalarType>(1,1,0));
+    }
+
+    if (showMesh)
+    {
+        //glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w, mesh_color.z * mesh_color.w, mesh_color.w);
+        glPushAttrib(GL_ALL_ATTRIB_BITS);
+        glLineWidth(line_thick);
+        GLDraw::DrawSurfaceMesh<ScalarType>(VertPos,Connectivity,FaceNormals,VertNormals,true,true,true,showDevelopable,GLDraw::TRTriangle,&FaceCol);
+        glPopAttrib();
     }
 
     if (has_cross_field)

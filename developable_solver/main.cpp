@@ -600,8 +600,10 @@ std::vector<std::vector<std::vector<Geo::Segment2<ScalarType> > > > PatchSegment
 int CurrG=0;
 void GLDrawSegmentGroup()
 {
+    assert(PatchSegmentsGroups.size()==PatchSegmentsSide.size());
     for (size_t i=0;i<PatchSegmentsGroups.size();i++)
     {
+        if (PatchSegmentsGroups[i].size()==0)continue;
         int LocGroup=(CurrG % PatchSegmentsGroups[i].size() );
         for (size_t j=0;j<PatchSegmentsGroups[i][LocGroup].size();j++)
         {
@@ -627,8 +629,10 @@ void TestSegments()
     ScalarType StepSize=TriMeshBox.Diag()*0.01;
     for (int c=0;c<NumComponents;c++)
     {
+
         PatchSegmentsGroups.resize(PatchSegmentsGroups.size()+1);
         PatchSegmentsSide.resize(PatchSegmentsSide.size()+1);
+        if (SubMeshesCorners[c].size()<=2)continue;
         DevelopablePatch<ScalarType>::SampleSegGroups(SubMeshVertPosUV[c],
                                                  SubMeshesFaces[c],
                                                  SubMeshesCorners[c],
@@ -636,6 +640,7 @@ void TestSegments()
                                                  PatchSegmentsSide[c],
                                                  PatchSegmentsGroups[c]);
     }
+    std::cout<<"DONE"<<std::endl;
 }
 
 void RefineDevelopability()

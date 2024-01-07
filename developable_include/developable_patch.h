@@ -14,6 +14,7 @@
 #include <triangle2.h>
 #include <connectivity.h>
 #include <segment2.h>
+#include <cross_field_functions.h>
 
 #define MINSAMPLE_POINTS 10
 #define MINSAMPLE_SEGS 3

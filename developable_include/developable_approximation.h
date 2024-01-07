@@ -174,7 +174,8 @@ private:
                     int IndexVarNeigh=Kernel[IndexVar][n];
                     ScalarType NeighW=Weights[i][n];
                     Geo::Point3<ScalarType> CurrLap=Laplacian[i][n];
-                    Constr.RHSide+=(CurrLap.V(Comp)*NeighW);
+                    //Constr.RHSide+=(CurrLap.V(Comp)*NeighW);
+                    Constr.RHSide=0;
 
                     Geo::VarTerm<ScalarType> Var(IndexVarNeigh,Comp,-NeighW);
                     Constr.LHSide.push_back(Var);
@@ -264,12 +265,12 @@ public:
 
     void Solve()
     {
-        std::cout<<"Total Lin Constr:"<<LinConstr.size()<<std::endl;
+        //std::cout<<"Total Lin Constr:"<<LinConstr.size()<<std::endl;
         Geo::LinearConstraintLeastSQSolver<ScalarType> LinSqSolver;
         LinSqSolver.Init(LinConstr);
         std::vector<ScalarType> Solution;
         LinSqSolver.Solve(Solution);
-        std::cout<<"Solution:"<<Solution.size()<<std::endl;
+        //std::cout<<"Solution:"<<Solution.size()<<std::endl;
 
         for (size_t i=0;i<SolvedVertPos.size();i++)
         {
