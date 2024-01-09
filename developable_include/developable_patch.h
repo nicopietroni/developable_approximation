@@ -25,29 +25,59 @@ template <class ScalarType>
 class DevelopablePatch
 {
 
-    //LAST VERSION
-    static ScalarType AvgSegDist(const Geo::Segment2<ScalarType> &seg0,
+    //    //LAST VERSION
+    //    static ScalarType AvgSegDist(const Geo::Segment2<ScalarType> &seg0,
+    //                                 const Geo::Segment2<ScalarType> &seg1)
+    //    {
+    //        Geo::Point2<ScalarType> Dir0=(seg0.P(0)-seg0.P(1));
+    //        Geo::Point2<ScalarType> Dir1=(seg1.P(0)-seg1.P(1));
+    //        Dir0.Normalize();
+    //        Dir1.Normalize();
+    //        if (Geo::Dot(Dir0,Dir1)<0)Dir1=-Dir1;
+    //        Geo::Point2<ScalarType> p0,p1;
+    //        ScalarType seg_dist=Geo::Distance<ScalarType>(seg0,seg1);
+    //        ScalarType angle_factor=1;//Geo::AngleDeg(Dir0,Dir1)/10;
+    //        seg_dist*=(1+angle_factor);
+    //        return seg_dist;
+    //    }
+
+    //    static ScalarType AvgSegDist(const Geo::Segment2<ScalarType> &seg_test,
+    //                                 const std::vector<Geo::Segment2<ScalarType> > &SegSet)
+    //    {
+    //        ScalarType minD=std::numeric_limits<ScalarType>::max();
+    //        for (size_t i=0;i<SegSet.size();i++)
+    //            minD=std::min(minD,AvgSegDist(seg_test,SegSet[i]));
+    //        return minD;
+    //    }
+
+    static ScalarType MaxSegDist(const Geo::Segment2<ScalarType> &seg0,
                                  const Geo::Segment2<ScalarType> &seg1)
     {
-
-        Geo::Point2<ScalarType> Dir0=(seg0.P(0)-seg0.P(1));
-        Geo::Point2<ScalarType> Dir1=(seg1.P(0)-seg1.P(1));
-        Dir0.Normalize();
-        Dir1.Normalize();
-        if (Geo::Dot(Dir0,Dir1)<0)Dir1=-Dir1;
-        Geo::Point2<ScalarType> p0,p1;
-        ScalarType seg_dist=Geo::Distance<ScalarType>(seg0,seg1);
-        ScalarType angle_factor=Geo::AngleDeg(Dir0,Dir1)/10;
-        seg_dist*=(1+angle_factor);
-        return seg_dist;
+        ScalarType D0S0=Geo::Distance(seg0.P(0),seg1);
+        ScalarType D1S0=Geo::Distance(seg0.P(1),seg1);
+        ScalarType D0=std::max(D0S0,D1S0);
+        ScalarType D0S1=Geo::Distance(seg1.P(0),seg0);
+        ScalarType D1S1=Geo::Distance(seg1.P(1),seg0);
+        ScalarType D1=std::max(D0S1,D1S1);
+        return(std::min(D0,D1));
+        //            Geo::Point2<ScalarType> Dir0=(seg0.P(0)-seg0.P(1));
+        //            Geo::Point2<ScalarType> Dir1=(seg1.P(0)-seg1.P(1));
+        //            Dir0.Normalize();
+        //            Dir1.Normalize();
+        //            if (Geo::Dot(Dir0,Dir1)<0)Dir1=-Dir1;
+        //            Geo::Point2<ScalarType> p0,p1;
+        //            ScalarType seg_dist=Geo::Distance<ScalarType>(seg0,seg1);
+        //            ScalarType angle_factor=1;//Geo::AngleDeg(Dir0,Dir1)/10;
+        //            seg_dist*=(1+angle_factor);
+        //            return seg_dist;
     }
 
-    static ScalarType AvgSegDist(const Geo::Segment2<ScalarType> &seg_test,
+    static ScalarType MaxSegDist(const Geo::Segment2<ScalarType> &seg_test,
                                  const std::vector<Geo::Segment2<ScalarType> > &SegSet)
     {
         ScalarType minD=std::numeric_limits<ScalarType>::max();
         for (size_t i=0;i<SegSet.size();i++)
-            minD=std::min(minD,AvgSegDist(seg_test,SegSet[i]));
+            minD=std::min(minD,MaxSegDist(seg_test,SegSet[i]));
         return minD;
     }
 
@@ -117,8 +147,8 @@ class DevelopablePatch
         std::vector<bool> Selected(CandidateSeg.size(),false);
         std::vector<bool> Discarded(CandidateSeg.size(),false);
         std::vector<Geo::Segment2<ScalarType> > TestSeg;
-        TestSeg.push_back(Seg0);
-        TestSeg.push_back(Seg1);
+        //        TestSeg.push_back(Seg0);
+        //        TestSeg.push_back(Seg1);
 
         bool has_added=false;
         do{
@@ -131,14 +161,18 @@ class DevelopablePatch
             {
                 if (Selected[i])continue;
                 if (Discarded[i])continue;
-                ScalarType CurrD=AvgSegDist(CandidateSeg[i],TestSeg);//DistanceSeg(CandidateSeg[i],TestSeg);//
+                ScalarType CurrD=MaxSegDist(CandidateSeg[i],TestSeg);//DistanceSeg(CandidateSeg[i],TestSeg);//
                 if (CurrD<TargetD)
                 {
                     Discarded[i]=true;
                     continue;
                 }
                 if (CurrD<maxDist)continue;
-                if (IntersectSeg(CandidateSeg[i],TestSeg))continue;
+                if (IntersectSeg(CandidateSeg[i],TestSeg))
+                {
+                    Discarded[i]=true;
+                    continue;
+                }
 
                 bestIdx=i;
                 maxDist=CurrD;
@@ -149,6 +183,7 @@ class DevelopablePatch
             //std::cout<<"Target D:"<<TargetD<<std::endl;
 
             if ((bestIdx!=-1)&&(maxDist>TargetD))
+            //if (bestIdx!=-1)
             {
                 Selected[bestIdx]=true;
                 TestSeg.push_back(CandidateSeg[bestIdx]);
@@ -216,10 +251,10 @@ class DevelopablePatch
         return (InterpolateDirFromSideSegments(Seg0,Seg1,delta));
     }
 
-    static void SamplePos(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
-                          const std::vector<std::vector<int> > &Faces,
-                          const ScalarType StepSize,
-                          std::vector<Geo::Point2<ScalarType> > &Samples)
+    static void SampleSegmentGenPos(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+                                    const std::vector<std::vector<int> > &Faces,
+                                    const ScalarType StepSize,
+                                    std::vector<Geo::Point2<ScalarType> > &Samples)
     {
         Samples.clear();
 
@@ -235,6 +270,7 @@ class DevelopablePatch
             Geo::Point2<ScalarType> BaryP=(P0+P1+P2)/3;
             AllSamples.push_back(BaryP);
         }
+        if (StepSize==0){Samples=AllSamples;return;}
 
         ScalarType currRadius=StepSize;
         std::vector<int> Selected;
@@ -271,7 +307,6 @@ class DevelopablePatch
         Geo::Box2<ScalarType> UVBox;
         UVBox.Init(VertPosUV);
 
-
         for (size_t i=0;i<InitSamples.size();i++)
         {
             Geo::Point2<ScalarType> BaryP=InitSamples[i];//(P0+P1+P2)/3;
@@ -286,6 +321,7 @@ class DevelopablePatch
             assert(found1);
             SampledSeg.push_back(Geo::Segment2<ScalarType>(EndP0,EndP1));
         }
+
         //        // Get the current time point again
         //        auto end_time0 = std::chrono::high_resolution_clock::now();
 
@@ -296,7 +332,7 @@ class DevelopablePatch
         //        std::cout << "Time elapsed: 0 " << duration0.count() << " milliseconds" << std::endl;
 
         AddGreedyByDist(Seg0,Seg1,StepSize,SampledSeg);
-
+        std::cout<<"Sampled Segs:"<<SampledSeg.size()<<std::endl;
         //        auto end_time1 = std::chrono::high_resolution_clock::now();
 
         //        // Calculate the duration between the two time points
@@ -478,6 +514,7 @@ public:
         SegmentsGroups.clear();
         for (size_t i=0;i<IntervalAngle;i++)
         {
+            std::cout<<"step A"<<std::endl;
             SegmentsGroups.resize(SegmentsGroups.size()+1);
             SampleParallelAtAngle(VertPosUV,Faces,StepSize,AngleStep*i,
                                   BorderSeg,SegIndex2D,TriIndex2D,
@@ -486,11 +523,11 @@ public:
     }
 
     static void SampleSegGroupsTwoCorners(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
-                                         const std::vector<std::vector<int> > &Faces,
-                                         const std::vector<int> &CornersIDX,
-                                         const ScalarType StepSize,
-                                         const Geo::TriangleSpatialIndex2D<ScalarType> &TriIndex2D,
-                                         std::vector<std::vector<Geo::Segment2<ScalarType> > > &SegmentsGroups)
+                                          const std::vector<std::vector<int> > &Faces,
+                                          const std::vector<int> &CornersIDX,
+                                          const ScalarType StepSize,
+                                          const Geo::TriangleSpatialIndex2D<ScalarType> &TriIndex2D,
+                                          std::vector<std::vector<Geo::Segment2<ScalarType> > > &SegmentsGroups)
     {
         assert(CornersIDX.size()==2);
         int IndexV0=CornersIDX[0];
@@ -523,6 +560,27 @@ public:
                               SegmentsGroups[1]);
     }
 
+    //    static void SampleSegmentGenPos(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+    //                                    const std::vector<std::vector<int> > &Faces,
+    //                                    const ScalarType StepSize,
+    //                                    std::vector<Geo::Point2<ScalarType> > &Samples,
+    //                                    int MinSample)
+    //    {
+    //        //sample points
+    //        int MaxSteps=MAX_ATTEMPT;
+    //        ScalarType currStepSize=StepSize;
+    //        //more in order to go below zero and do the last sample
+    //        ScalarType intervalDecr=1.001*currStepSize/(ScalarType)MaxSteps;
+    //        int CurrStep=0;
+    //        do
+    //        {
+    //            currStepSize=std::max(currStepSize,(ScalarType)0);
+    //            SamplePos(VertPosUV,Faces,currStepSize,Samples);
+    //            currStepSize-=intervalDecr;
+    //            CurrStep++;
+    //        }while ((CurrStep<MaxSteps)&&(Samples.size()<MinSample));
+    //    }
+
     static void SampleSegGroups(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
                                 const std::vector<std::vector<int> > &Faces,
                                 const std::vector<int> &CornersIDX,
@@ -540,9 +598,20 @@ public:
 
         //sample points
         std::vector<Geo::Point2<ScalarType> > Samples;
-        SamplePos(VertPosUV,Faces,StepSize,Samples);
+        //        int MaxSteps=3;
+        //        ScalarType currStepSize=StepSize;
+        //        ScalarType intervalDecr=currStepSize/(ScalarType)MaxSteps;
+        //        do
+        //        {
+        //            SamplePos(VertPosUV,Faces,currStepSize,Samples);
+        //
+        //        }while (Samples.size()<MinSample);
 
+        //SampleSegmentGenPos(VertPosUV,Faces,StepSize/2,Samples);
 
+        SampleSegmentGenPos(VertPosUV,Faces,0,Samples);
+        std::cout<<"Corner Size:"<<CornersIDX.size()<<std::endl;
+        std::cout<<"Sampled Inital points:"<<Samples.size()<<std::endl;
         //get the combinations of side side
         std::set<std::pair<int,int> > SideToSideSet;
         std::set<std::pair<int,int> > SideToVertSet;
@@ -583,6 +652,8 @@ public:
         //            std::cout<<SideToVert[i].first<<","<<SideToVert[i].second<<std::endl;
 
 
+        std::cout<<"Side To Side:"<<SideToSide.size()<<std::endl;
+        std::cout<<"Side To Vert:"<<SideToVert.size()<<std::endl;
 
         for (size_t i=0;i<SideToSide.size();i++)
         {
@@ -594,32 +665,34 @@ public:
             SegmentsGroups.resize(SegmentsGroups.size()+1);
             SegmentsSide.resize(SegmentsSide.size()+1);
             ScalarType CurrR=StepSize;
-            //            int step=0;
-            //            do{
-            DeriveSegments(VertPosUV,Samples,S0,S1,CurrR,BorderSeg,SegIndex2D,SegmentsGroups.back());
-            //                CurrR/=2;
-            //                step++;
-            //            }while ((SegmentsGroups.size()<MINSAMPLE_SEGS)&&(step<MAX_ATTEMPT));
+            int step=0;
+            do{
+                DeriveSegments(VertPosUV,Samples,S0,S1,CurrR,BorderSeg,SegIndex2D,SegmentsGroups.back());
+                CurrR/=2;
+                step++;
+            }while ((SegmentsGroups.back().size()<MINSAMPLE_SEGS)&&(step<MAX_ATTEMPT));
             SegmentsSide.back().push_back(S0);
             SegmentsSide.back().push_back(S1);
         }
 
         for (size_t i=0;i<SideToVert.size();i++)
         {
+
             int IndexS=SideToVert[i].first;
             int IndexV=SideToVert[i].second;
+            std::cout<<"Checikig side Side:"<<IndexS<<" IndexV:"<<IndexV<<std::endl;
             Geo::Segment2<ScalarType> S0=GetSegmentSide(VertPosUV,CornersIDX,IndexS);
             Geo::Segment2<ScalarType> S1=GetSegmentVert(VertPosUV,CornersIDX,IndexV);
 
             SegmentsGroups.resize(SegmentsGroups.size()+1);
             SegmentsSide.resize(SegmentsSide.size()+1);
             ScalarType CurrR=StepSize;
-            //            int step=0;
-            //            do{
-            DeriveSegments(VertPosUV,Samples,S0,S1,CurrR,BorderSeg,SegIndex2D,SegmentsGroups.back());
-            //                CurrR/=2;
-            //                step++;
-            //            }while ((SegmentsGroups.size()<MINSAMPLE_SEGS)&&(step<MAX_ATTEMPT));
+            int step=0;
+            do{
+                DeriveSegments(VertPosUV,Samples,S0,S1,CurrR,BorderSeg,SegIndex2D,SegmentsGroups.back());
+                CurrR/=2;
+                step++;
+            }while ((SegmentsGroups.back().size()<MINSAMPLE_SEGS)&&(step<MAX_ATTEMPT));
             SegmentsSide.back().push_back(S0);
             SegmentsSide.back().push_back(S1);
         }
@@ -632,16 +705,21 @@ public:
                              const Geo::TriangleSpatialIndex2D<ScalarType> &Index2D,
                              ScalarType &LenghtCurv,ScalarType &LenghtStraight,
                              std::vector<Geo::Point3<ScalarType> > &SampledPos3D,
-                             int NumSample=LENGHT_SAMPLE)
+                             int NumSample=LENGHT_SAMPLE,
+                             bool printDBG=false)
     {
 
         //std::vector<Geo::Point2<ScalarType> >  SampledPos2D;
 
+        //scale a bit less to be sure to stay inside
+        Geo::Segment2<ScalarType> ScaledSeg=TestSeg;
+        Scale(ScaledSeg,0.99999);
         Geo::Point3<ScalarType> SampledPos;
-        ScalarType StepSize= Lenght(TestSeg)/NumSample;
-
-        Geo::Point2<ScalarType> SampleOrig=TestSeg.P(0);
-        Geo::Point2<ScalarType> SampleDir=(TestSeg.P(1)-TestSeg.P(0));
+        ScalarType StepSize= Lenght(ScaledSeg)/NumSample;
+        //        if (printDBG)
+        //            std::cout<<"Ssize:"<<StepSize<<std::endl;
+        Geo::Point2<ScalarType> SampleOrig=ScaledSeg.P(0);
+        Geo::Point2<ScalarType> SampleDir=(ScaledSeg.P(1)-ScaledSeg.P(0));
         SampleDir.Normalize();
         for (int i=0;i<NumSample;i++)
         {
@@ -679,7 +757,8 @@ public:
                                                const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
                                                const Geo::TriangleSpatialIndex2D<ScalarType> &TriIndex2D,
                                                const std::vector<std::vector<int> > &Faces,
-                                               const std::vector<Geo::Segment2<ScalarType> > &SegmentsGroup)
+                                               const std::vector<Geo::Segment2<ScalarType> > &SegmentsGroup,
+                                               bool printDBG=false)
     {
         ScalarType CurrGroupDiff=0;
         int num=0;
@@ -690,8 +769,12 @@ public:
             std::vector<Geo::Point3<ScalarType> > SampledPos3D;
             bool sampled=EsteemLenght(CandidateSegUV,VertPos3D,VertPosUV,Faces,
                                       TriIndex2D,LenghtCurv,LenghtStraight,
-                                      SampledPos3D,10);
-
+                                      SampledPos3D,10,printDBG);
+            //            if (printDBG)
+            //            {
+            //                std::cout<<"L Strg:"<<LenghtStraight<<std::endl;
+            //                std::cout<<"L Curv:"<<LenghtCurv<<std::endl;
+            //            }
             if(!sampled)continue;
             num++;
 
@@ -709,7 +792,8 @@ public:
                                        const std::vector<int> &CornersIDX,
                                        const ScalarType StepSize,
                                        //PriorityType PType,
-                                       std::vector<Geo::Segment2<ScalarType> > &SelectedSeg)
+                                       std::vector<Geo::Segment2<ScalarType> > &SelectedSeg,
+                                       bool printDBG=false )
     {
         SelectedSeg.clear();
 
@@ -721,12 +805,22 @@ public:
         std::vector<std::vector<Geo::Segment2<ScalarType> > > SegmentsGroups;
 
         if (CornersIDX.size()<=1)
+        {
+            std::cout<<"A 0"<<std::endl;
             SampleSegGroupsNoCorners(VertPosUV,Faces,StepSize,TriIndex2D,SegmentsGroups);
-        if ((CornersIDX.size()==2))
-            SampleSegGroupsTwoCorners(VertPosUV,Faces,CornersIDX,StepSize,TriIndex2D,SegmentsGroups);
-        if (CornersIDX.size()>2)
-            SampleSegGroups(VertPosUV,Faces,CornersIDX,StepSize,SegmentsSide,SegmentsGroups);
+            std::cout<<"A 1"<<std::endl;
 
+        }
+        if ((CornersIDX.size()==2))
+        {
+            std::cout<<"B"<<std::endl;
+            SampleSegGroupsTwoCorners(VertPosUV,Faces,CornersIDX,StepSize,TriIndex2D,SegmentsGroups);
+        }
+        if (CornersIDX.size()>2)
+        {
+            std::cout<<"C"<<std::endl;
+            SampleSegGroups(VertPosUV,Faces,CornersIDX,StepSize,SegmentsSide,SegmentsGroups);
+        }
 
 
         //then check the priority for each group
@@ -735,14 +829,19 @@ public:
         //std::cout<<"Test"<<BestPrio<<std::endl;
         for (size_t i=0;i<SegmentsGroups.size();i++)
         {
-
-            ScalarType CurrPrio=LengthDifferencePriority(VertPos3D,VertPosUV,TriIndex2D,Faces,SegmentsGroups[i]);
+            if (SegmentsGroups[i].size()==0)continue;
+            ScalarType CurrPrio=LengthDifferencePriority(VertPos3D,VertPosUV,TriIndex2D,Faces,SegmentsGroups[i],printDBG);
+            //            if (printDBG)
+            //            {std::cout<<"Group:"<<i<<" priority "<<CurrPrio<<std::endl;}
             if (CurrPrio>BestPrio)
             {
                 BestPrio=CurrPrio;
                 chosenGroup=i;
             }
         }
+        //        if (chosenGroup==-1)
+        //            chosenGroup=0;
+
         assert(chosenGroup>=0);
         assert(chosenGroup<SegmentsGroups.size());
         SelectedSeg=SegmentsGroups[chosenGroup];
@@ -1762,13 +1861,15 @@ public:
         return true;
     }
 
+
     static void RefinePatch(std::vector<Geo::Point3<ScalarType> > &VertPos3D,
                             std::vector<Geo::Point2<ScalarType> > &VertPosUV,
                             std::vector<std::vector<int> > &Faces,
                             const std::vector<Field::CrossF<ScalarType> > &CrossUV,
                             const std::vector<int> &CornersIDX,
                             const ScalarType StepSize,
-                            std::vector<std::pair<int,int> > &NewEdges)/*,
+                            std::vector<std::pair<int,int> > &NewEdges,
+                            bool printDBG=false)/*,
                             RefineMode RFMode=RFSide,
                             std::string SavePath=std::string())*/
     {
@@ -1776,7 +1877,7 @@ public:
         //std::cout<<"After Filtering "<<FilteredSeg.size()<<" candidates"<<std::endl;
         std::vector<Geo::Segment2<ScalarType> > SelectedSeg;
 
-        SampleSegByInterpolate(VertPos3D,VertPosUV,Faces,CrossUV,CornersIDX,StepSize,SelectedSeg);
+        SampleSegByInterpolate(VertPos3D,VertPosUV,Faces,CrossUV,CornersIDX,StepSize,SelectedSeg,printDBG);
 
         //        if (RFMode==RFGreedy)
         //            SampleRulingGreedy(VertPos3D,VertPosUV,Connectivity,CrossUV,

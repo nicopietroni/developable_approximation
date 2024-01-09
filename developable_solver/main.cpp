@@ -195,7 +195,7 @@ std::vector<int> PatchCorners;
 
 int CurrPatch=0;
 
-int ParamType=0;
+int ParamType=1;
 int MaxArapSteps=10;
 
 int curr_comp=-1;
@@ -626,7 +626,7 @@ void TestSegments()
 
     PatchSegmentsGroups.clear();
     PatchSegmentsSide.clear();
-    ScalarType StepSize=TriMeshBox.Diag()*0.01;
+    ScalarType StepSize=TriMeshBox.Diag()*0.05;
     for (int c=0;c<NumComponents;c++)
     {
 
@@ -669,12 +669,30 @@ void RefineDevelopability()
         Geo::Box2<ScalarType> UVBoxC;
         UVBoxC.Init(SubMeshVertPosUV[c]);
         std::vector<std::pair<int,int> > NewEdges;
-        ScalarType RefStep=UVBoxC.Diag()*0.02;
+        //ScalarType RefStep=UVBoxC.Diag()*0.1;
+        ScalarType RefStep=TriMeshBox.Diag()*0.02;
 
-        std::string PatchPath="patch_ruling_"+std::to_string(c)+".txt";
+        //std::string PatchPath="patch_ruling_"+std::to_string(c)+".txt";
+//        bool printDBG=false;
+//        if (c==30)
+//        {
+//            printDBG=true;
+//            WriteOBJ("test1.obj",
+//                     SubMeshesVertPos3D[c],
+//                     SubMeshesFaces[c]);
+//            WriteOBJ("test1UV.obj",
+//                     SubMeshVertPosUV[c],
+//                     SubMeshesFaces[c]);
+//        }
+
         DevelopablePatch<ScalarType>::RefinePatch(SubMeshesVertPos3D[c],SubMeshVertPosUV[c],
                                                   SubMeshesFaces[c],SubMeshCrossUV[c],
                                                   SubMeshesCorners[c],RefStep,NewEdges);//,PatchPath);
+//        if (c==47)
+//        {
+//            std::cout<<"New E:"<<NewEdges.size()<<std::endl;
+//            exit(0);
+//        }
         //DevelopablePatch<ScalarType>::
 
         SubMeshDevelopableEdges[c]=NewEdges;

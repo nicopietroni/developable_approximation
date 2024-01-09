@@ -39,10 +39,21 @@
 
 #include "../developable_include/developability_decomposition_conditions.h"
 
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "./external/stb_image_write.h"
+
+#include <chrono>
+#include <ctime>
+#include <iomanip>
+#include <sstream>
+#include <filesystem>
+
 GLFWwindow* window;
 std::string PathMesh;
 std::string PathField;
 std::string ProjectName;
+std::string MeshName;
+
 UI::OrbitBall trackball;
 ImVec4 clear_color = ImVec4(1.0f, 1.0f, 1.0f, 1.00f);
 //ImVec4 mesh_color = ImVec4(0.79f, 0.9f, 0.87f, 1.00f);
@@ -173,6 +184,9 @@ DevelopabilityCondition<ScalarType> DevCond(SolvedVertPos,SolvedFaces);
 
 bool Do_remove=true;
 
+
+//int CurrentPatch=-1;
+
 void UpdateColor()
 {
     bool has_uv=false;
@@ -253,7 +267,7 @@ bool UpdateConditions()
 
 
 
-#define DEV_INTERVAL 0.02
+#define DEV_INTERVAL 0.01
 
 void InitConditions()
 {
@@ -321,7 +335,7 @@ void InitTracing()
 
 void ReupdateDevelopFromScratch()
 {
-    DevCond.MaxErr=MeshBox.Diag()*MaxDevErr;
+    DevCond.Init(MeshBox.Diag()*MaxDevErr,MeshBox.Diag()*DEV_INTERVAL);
     DevCond.UpdateAllPatches(PatchM);
     bool hasUpd=DevCond.UpdateGlobalData(PatchM);
 
@@ -569,6 +583,9 @@ void SetRenderBar()
 {
     ImGui::Begin("Render",NULL,ImGuiWindowFlags_AlwaysAutoResize);       // Create a window called "Hello, world!" and append into it.
 
+//    ImGui::InputInt("CurrPatch",&CurrentPatch);
+//    CurrentPatch=(CurrentPatch % DevCond.PerPatchRefinedPos3D.size());
+
     ImGui::Separator();
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW MESH");
     ImGui::Checkbox("Draw Mesh", &showMesh);
@@ -640,7 +657,7 @@ void SmoothGlobal()
 
 // Interface values
 float TopIntevalFix=(float)SParam.TopIntevalFix;
-float GlobalSmoothVal=(float)SParam.GlobalSmoothVal;
+float GlobalSmoothVal;//=(float)SParam.GlobalSmoothVal;
 
 void SetFieldBar()
 {
@@ -662,6 +679,7 @@ void SetFieldBar()
     //       ImGui::SliderFloat("Top Fix",&TopIntevalFix, 0, 0.3, "%2.f",ImGuiSliderFlags_AlwaysClamp);
     //       SParam.TopIntevalFix= (ScalarType) TopIntevalFix;
 
+    GlobalSmoothVal=(float)SParam.GlobalSmoothVal;
     ImGui::SliderFloat("Smoothness",&GlobalSmoothVal, 50, 500, "%1.f",ImGuiSliderFlags_AlwaysClamp);
     SParam.GlobalSmoothVal=GlobalSmoothVal;
 
@@ -689,6 +707,292 @@ void SetFieldBar()
     ImGui::End();
 }
 
+GLint yourTextureID=0;
+
+void SaveScreenShot(std::string path)
+{
+    GLuint framebuffer;
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+
+    // Set the dimensions of the framebuffer
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, yourTextureID, 0);
+
+    // Check framebuffer completeness if needed
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        // Handle framebuffer completeness failure
+    }
+
+    // Your rendering code goes here...
+
+    // Unbind the framebuffer
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    int display_w, display_h;
+    glfwGetFramebufferSize(window, &display_w, &display_h);
+
+    GLubyte* pixels = new GLubyte[display_w * display_h * 3];  // Assuming RGB format
+
+    // Read pixels from the framebuffer
+    glReadPixels(0, 0, display_w, display_h, GL_RGB, GL_UNSIGNED_BYTE, pixels);
+
+    // Flip the image vertically
+    GLubyte* flippedPixels = new GLubyte[display_w * display_h * 3];
+    for (int i = 0; i < display_h; ++i) {
+        memcpy(flippedPixels + i * display_w * 3, pixels + (display_h - 1 - i) * display_w * 3, display_w * 3);
+    }
+
+    // Save the image (example using stb_image_write)
+    stbi_write_png(path.c_str(), display_w, display_h, 3, flippedPixels, display_w * 3);
+
+    delete[] pixels;
+    delete[] flippedPixels;
+
+}
+
+bool has_screenshot=false;
+Geo::Point3<ScalarType> AxisScrShot(0,0,1);
+ScalarType AngleScrShot=0;
+
+void GLDrawMesh()
+{
+    int display_w, display_h;
+    glfwGetFramebufferSize(window, &display_w, &display_h);
+    glViewport(0, 0, display_w, display_h);
+    glClearColor(clear_color.x * clear_color.w, clear_color.y * clear_color.w, clear_color.z * clear_color.w, clear_color.w);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+
+    glEnable(GL_NORMALIZE);
+    glEnable(GL_COLOR_MATERIAL);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    gluPerspective(40, (GLdouble)display_w/(GLdouble)display_h, 0.1, 100);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    gluLookAt(0,0,3.5f,   0,0,0,   0,1,0);
+
+    if (!has_screenshot)
+    {
+        trackball.GetView();
+        trackball.Apply();
+    }
+    else
+    {
+        GLDraw::glRotate(AngleScrShot,AxisScrShot);
+    }
+
+    //if (showTrackBall)
+    //    trackball.DrawPostApply();
+
+    glDisable(GL_CULL_FACE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, GL_TRUE);
+
+    GLDraw::glScale(3/MeshBox.Diag());
+    GLDraw::glTranslate(-MeshBox.Center());
+
+
+    if (showDevelopable)
+    {
+        //        Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
+        glPushAttrib(GL_ALL_ATTRIB_BITS);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_LIGHTING);
+        glEnable(GL_LIGHT0);
+
+        glEnable(GL_LIGHTING);
+        glEnable(GL_LIGHT0);
+
+        GLfloat light_specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
+        glLightfv(GL_LIGHT0, GL_SPECULAR, light_specular);
+
+        // Set up material properties
+        GLfloat material_specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
+        GLfloat shininess = 10.0f;
+        glMaterialfv(GL_FRONT, GL_SPECULAR, material_specular);
+        glMaterialf(GL_FRONT, GL_SHININESS, shininess);
+
+        Geo::Point3<ScalarType> solved_mesh_color(0.7,0.7, 0.7);
+        GLDraw::glColor(solved_mesh_color);
+
+        GLDraw::GLDrawBorders<ScalarType>(SolvedVertPos,SolvedFaces,NextFSolved,(ScalarType)20);
+        GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,SolvedFaces,
+                                            FaceNormalsSolved,VertNormalsSolved,
+                                            true,true,true,false,GLDraw::TRTriangle);//&SolvedFacesColor);
+        glPopAttrib();
+    }
+
+//    if (CurrentPatch!=-1)
+//    {
+//        std::vector<Geo::Point3<ScalarType> > PatchFaceNormals;
+//        std::vector<Geo::Point3<ScalarType> > PatchVertNormals;
+//        Geo::ComputeNormals(DevCond.PerPatchRefinedPos3D[CurrentPatch],
+//                            DevCond.PerPatchRefinedFaces[CurrentPatch],
+//                            PatchFaceNormals,PatchVertNormals);
+
+//        GLDraw::DrawSurfaceMesh<ScalarType>(DevCond.PerPatchRefinedPos3D[CurrentPatch],
+//                                            DevCond.PerPatchRefinedFaces[CurrentPatch],
+//                                            PatchFaceNormals,PatchVertNormals,
+//                                            true,true,true,false,
+//                                            GLDraw::TRTriangle);
+//    }
+
+    if (showDevelopableConstraints)
+    {
+        GLDraw::GLDrawEdges<ScalarType>(DevCond.RefinedSolvedPos3D,
+                                        DevCond.SolvedDevelopabilityEdges,
+                                        10,Geo::Point3<ScalarType>(1,1,0));
+    }
+
+    if (showMesh)
+    {
+        //glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w, mesh_color.z * mesh_color.w, mesh_color.w);
+        glPushAttrib(GL_ALL_ATTRIB_BITS);
+        glLineWidth(line_thick);
+        GLDraw::DrawSurfaceMesh<ScalarType>(VertPos,Connectivity,FaceNormals,VertNormals,true,true,true,showDevelopable,GLDraw::TRTriangle,&FaceCol);
+        glPopAttrib();
+    }
+
+    if (has_cross_field)
+    {
+        ScalarType scaleVal=MeshBox.Diag()*(ScalarType)0.02;
+        if (showCross)
+            //GLDraw::DrawCrossFields<ScalarType>(VertCurv,scaleVal,maxQCrossVert,minQCrossVert);
+            GLDraw::DrawCrossFields<ScalarType>(FaceCurv,scaleVal,maxQCrossVert,minQCrossVert);
+
+        if (showSing)
+            GLDraw::DrawSingularity<ScalarType>(VertPos,SingIndex,SingValue);
+    }
+
+
+    //GLGraphDraw::GLCrossFieldGraph<ScalarType>::DrawNodes(TGraph,VertCurv,PathN,MeshBox.Diag()*0.005);
+
+
+    if (DrawSelectedPaths)
+    {
+        GLGraphDraw::GLCrossFieldGraph<ScalarType>::PathDrawParam PDParam;
+        PDParam.DrawPath=true;
+        GLGraphDraw::GLCrossFieldGraph<ScalarType>::DrawPaths(TGraph,VertCurv,PathSampl.
+                                                              SelectedPaths,MeshBox.Diag()*0.005,
+                                                              PDParam,PathColors);
+        //PDParam.DrawPath=false;
+    }
+
+
+
+    if (DrawCorners)
+        GLGraphDraw::GLDrawPatchData<ScalarType>::DrawCorners(PatchM);
+
+    if (DrawSides)
+        GLGraphDraw::GLDrawPatchData<ScalarType>::DrawSides(PatchM);
+
+    if (DrawInitalPos)
+    {
+        std::vector<int> StartIDX;
+        PathSampl.GetStartingNodes(StartIDX);
+        GLDraw::DrawVertices(VertPos,StartIDX);
+    }
+
+    if (DrawCandidates)
+        GLGraphDraw::GLDrawPatchData<ScalarType>::DrawCandidates(PathSampl,MeshBox.Diag()*0.005);
+}
+
+std::string CurrentTimeStr;
+
+std::string folderProjectName;
+
+void CreateOutputFolder()
+{
+    folderProjectName = ProjectName;
+    folderProjectName+="_"+CurrentTimeStr;
+
+    try {
+        // Check if the folder already exists
+        if (!std::filesystem::exists(folderProjectName)) {
+            // Create the folder
+            std::filesystem::create_directory(folderProjectName);
+            std::cout << "Folder created successfully: " << folderProjectName << std::endl;
+        } else {
+            std::cout << "Folder already exists: " << folderProjectName << std::endl;
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "Error creating folder: " << e.what() << std::endl;
+    }
+}
+
+void SaveScreenShots()
+{
+    int intervals=4;
+    ScalarType angleInt=(ScalarType)360/(ScalarType)intervals;
+
+    has_screenshot=true;
+
+    for (int axis=0;axis<3;axis++)
+    {
+        AxisScrShot=Geo::Point3<ScalarType> (0,0,0);
+        AxisScrShot.V(axis)=1;
+        for (int curr_int=0;curr_int<intervals;curr_int++)
+        {
+            AngleScrShot=curr_int*angleInt;
+            GLDrawMesh();
+            //            std::string CurrP=ProjectName;
+            //            CurrP=CurrP+CurrentTimeStr+"_"+std::to_string(axis)+"_"+std::to_string(curr_int)+".png";
+            std::string CurrP=folderProjectName+"/"+MeshName+std::to_string(axis)+"_"+std::to_string(curr_int)+".png";
+
+            std::cout<<"Saving Screenshot "<<CurrP.c_str()<<std::endl;
+            SaveScreenShot(CurrP);
+        }
+    }
+
+    has_screenshot=false;
+}
+
+
+void UpdateCurrentDateTimeCompact() {
+    // Get the current time point
+    auto now = std::chrono::system_clock::now();
+
+    // Convert the time point to a time_t object
+    std::time_t currentTime = std::chrono::system_clock::to_time_t(now);
+
+    // Format the time and date
+    std::tm timeInfo = *std::localtime(&currentTime);
+    std::ostringstream oss;
+
+    // Create a compact string with both time and date
+    //oss << std::put_time(&timeInfo, "%Y%m%d_%H%M%S");
+    oss << std::put_time(&timeInfo, "%m%d_%H%M");
+
+    CurrentTimeStr=oss.str();
+}
+
+
+
+bool SaveSetup()
+{
+    ScalarType SmoothF=SParam.GlobalSmoothVal;
+    bool dynamic_smooth=PDeco.dynamic_smooth;
+    ScalarType devVal=MaxDevErr;
+    //std::string pathN=ProjectName+"_setup_"+CurrentTimeStr+std::string(".txt");
+    std::string pathN=folderProjectName+"/"+MeshName+"_setup.txt";
+    std::ofstream fout(pathN.c_str());
+    if(!fout) return false;
+
+    fout<<"field smoothness:"<<SmoothF<<std::endl;
+    fout<<"dynamic smooth:"<<dynamic_smooth<<std::endl;
+    fout<<"developability:"<<devVal<<std::endl;
+
+    fout.close();
+    return true;
+}
+
 void UpdateColorsAfterPathChange()
 {
     PathColors.resize(PathSampl.SelectedPaths.size());
@@ -702,55 +1006,75 @@ void UpdateColorsAfterPathChange()
     UpdateColor();
 }
 
+void BatchProcess()
+{
+    // Record the start time
+    auto start_time = std::chrono::high_resolution_clock::now();
+
+
+    if (!has_cross_field)
+    {
+        std::cout<<"0 - Init Field By Curvatyre"<<std::endl;
+        InitFieldByCurvature();
+        std::cout<<"1 - Smoothing Field"<<std::endl;
+        SmoothGlobal();
+    }
+    std::cout<<"2 - Init Graph"<<std::endl;
+    InitGraph();
+    std::cout<<"3 - Init Tracing"<<std::endl;
+    InitTracing();
+    std::cout<<"3 - Init Patches"<<std::endl;
+    InitPatches();
+    std::cout<<"4 - Decomposing"<<std::endl;
+    PDeco.Decompose(Do_remove);
+    std::cout<<"5 - Smoothing"<<std::endl;
+    SmoothPaths();
+    std::cout<<"6 - Updating Shape"<<std::endl;
+    ReupdateDevelopFromScratch();
+    std::cout<<"7 - Updating Colors"<<std::endl;
+    UpdateColorsAfterPathChange();
+
+    showDevelopable=true;
+    showDevelopableConstraints=true;
+    showSing=false;
+    showCross=false;
+
+    // Perform some operation or instructions
+
+    // Record the end time
+    auto end_time = std::chrono::high_resolution_clock::now();
+
+    // Calculate the elapsed time in milliseconds
+    auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time);
+    double elapsed_time = duration.count() / 1000.0;  // Convert to milliseconds
+
+    std::cout << "Elapsed time: " << elapsed_time << " milliseconds" << std::endl;
+
+    has_graph=true;
+    has_init_patches=true;
+}
+
 void SetDecomposeBar()
 {
     ImGui::Begin("Decompose",NULL,ImGuiWindowFlags_AlwaysAutoResize);       // Create a window called "Hello, world!" and append into it.
 
-//    ImGuiStyle& style = ImGui::GetStyle();
-//    ImVec4 defaultButtonColor = style.Colors[ImGuiCol_Button];
-//    style.Colors[ImGuiCol_Button] = ImVec4(1, 0, 1, 1.0f);
-//    style.Colors[ImGuiCol_ButtonHovered] =  ImVec4(1, 0, 1, 1.0f);
-//    style.Colors[ImGuiCol_ButtonActive] =  ImVec4(1, 0, 1, 1.0f);
+    //    ImGuiStyle& style = ImGui::GetStyle();
+    //    ImVec4 defaultButtonColor = style.Colors[ImGuiCol_Button];
+    //    style.Colors[ImGuiCol_Button] = ImVec4(1, 0, 1, 1.0f);
+    //    style.Colors[ImGuiCol_ButtonHovered] =  ImVec4(1, 0, 1, 1.0f);
+    //    style.Colors[ImGuiCol_ButtonActive] =  ImVec4(1, 0, 1, 1.0f);
     if (ImGui::Button("BATCH PROCESS"))
     {
-        // Record the start time
-        auto start_time = std::chrono::high_resolution_clock::now();
-
-        if (!has_cross_field)
-            InitFieldByCurvature();
-
-        SmoothGlobal();
-        InitGraph();
-        InitTracing();
-        InitPatches();
-        PDeco.Decompose(Do_remove);
-        SmoothPaths();
-        ReupdateDevelopFromScratch();
-        UpdateColorsAfterPathChange();
-
-        showDevelopable=true;
-        showDevelopableConstraints=true;
-        showSing=false;
-        showCross=false;
-
-        // Perform some operation or instructions
-
-        // Record the end time
-        auto end_time = std::chrono::high_resolution_clock::now();
-
-        // Calculate the elapsed time in milliseconds
-        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time);
-        double elapsed_time = duration.count() / 1000.0;  // Convert to milliseconds
-
-        std::cout << "Elapsed time: " << elapsed_time << " milliseconds" << std::endl;
-
-        has_graph=true;
-        has_init_patches=true;
-
+        BatchProcess();
     }
-//    style.Colors[ImGuiCol_Button] = defaultButtonColor;
-//    style.Colors[ImGuiCol_ButtonHovered] =  defaultButtonColor;
-//    style.Colors[ImGuiCol_ButtonActive] =  defaultButtonColor;
+
+    //    if (ImGui::Button("Screenshot de"))
+    //    {
+    //        SaveScreenShots();
+    //    }
+    //    style.Colors[ImGuiCol_Button] = defaultButtonColor;
+    //    style.Colors[ImGuiCol_ButtonHovered] =  defaultButtonColor;
+    //    style.Colors[ImGuiCol_ButtonActive] =  defaultButtonColor;
 
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "GRAPH");
 
@@ -899,8 +1223,8 @@ void SetDecomposeBar()
     }
 
 
-//    ImGui::SameLine();
-//    ImGui::Checkbox("Stop When Solved", &PDeco.stop_when_solved);
+    //    ImGui::SameLine();
+    //    ImGui::Checkbox("Stop When Solved", &PDeco.stop_when_solved);
 
     if (ImGui::Button("Add Next"))
     {
@@ -954,28 +1278,40 @@ void SetDecomposeBar()
 
 void SaveSubMeshes()
 {
-    std::string subMeshFilename=ProjectName;
+    //std::string subMeshFilename=ProjectName;
+    std::string subMeshFilename=folderProjectName+"/"+MeshName;
     subMeshFilename.append("_submesh.obj");
     PDeco.SaveSubMeshes(subMeshFilename);
 }
 
+void SaveDevelopable()
+{
+    //std::string devMeshFilename=ProjectName;
+    std::string devMeshFilename=folderProjectName+"/"+MeshName;
+    devMeshFilename.append("_developable.obj");
+    WriteOBJ(devMeshFilename.c_str(),SolvedVertPos,SolvedFaces);
+}
+
 void SavePatches()
 {
-    std::string PatchFilename=ProjectName;
+    //std::string PatchFilename=ProjectName;
+    std::string PatchFilename=folderProjectName+"/"+MeshName;
     PatchFilename.append("_layout.patch");
     PDeco.SavePatchesLayout(PatchFilename);
 }
 
 void SaveField()
 {
-    std::string FinalFieldFilename=ProjectName;
+    //std::string FinalFieldFilename=ProjectName;
+    std::string FinalFieldFilename=folderProjectName+"/"+MeshName;
     FinalFieldFilename.append("_layout.ffield");
     WriteField(FinalFieldFilename.c_str(),VertCurv,FaceCurv);
 }
 
 void SaveMesh()
 {
-    std::string FinalMFilename=ProjectName;
+    //std::string FinalMFilename=ProjectName;
+    std::string FinalMFilename=folderProjectName+"/"+MeshName;
     FinalMFilename.append("_layout.obj");
     WriteOBJ(FinalMFilename.c_str(),VertPos,Connectivity);
 }
@@ -986,15 +1322,16 @@ void SaveAll()
     SavePatches();
     SaveField();
     SaveMesh();
+    SaveDevelopable();
 }
 
 void SetExportBar()
 {
     ImGui::Begin("Export",NULL,ImGuiWindowFlags_AlwaysAutoResize);       // Create a window called "Hello, world!" and append into it.
 
-//    ImGui::InputInt("Smooth Steps",&smooth_steps);
-//    if (ImGui::Button("Smooth"))
-//        SmoothPaths();
+    //    ImGui::InputInt("Smooth Steps",&smooth_steps);
+    //    if (ImGui::Button("Smooth"))
+    //        SmoothPaths();
 
     if (ImGui::Button("Extract Dual"))
         Geo::DualPatch<ScalarType>::ExtractDual(VertPos,Connectivity,PatchM,SidesMidP);
@@ -1003,154 +1340,33 @@ void SetExportBar()
     ImGui::Separator();
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "SAVE");
 
-    if (ImGui::Button("SubMeshes"))
-        SaveSubMeshes();
+    //    if (ImGui::Button("SubMeshes"))
+    //        SaveSubMeshes();
 
-    ImGui::SameLine();
-    if (ImGui::Button("Patches"))
-        SavePatches();
+    //    ImGui::SameLine();
+    //    if (ImGui::Button("Patches"))
+    //        SavePatches();
 
-    ImGui::SameLine();
-    if (ImGui::Button("Field"))
-        SaveField();
+    //    ImGui::SameLine();
+    //    if (ImGui::Button("Field"))
+    //        SaveField();
 
-    ImGui::SameLine();
-    if (ImGui::Button("Mesh"))
-        SaveMesh();
+    //    ImGui::SameLine();
+    //    if (ImGui::Button("Mesh"))
+    //        SaveMesh();
 
     if (ImGui::Button("Save All Data"))
+    {
+        UpdateCurrentDateTimeCompact();
+        CreateOutputFolder();
+        SaveSetup();
         SaveAll();
-
+    }
     ImGui::End();
 }
 
-void GLDrawMesh()
-{
-    int display_w, display_h;
-    glfwGetFramebufferSize(window, &display_w, &display_h);
-    glViewport(0, 0, display_w, display_h);
-    glClearColor(clear_color.x * clear_color.w, clear_color.y * clear_color.w, clear_color.z * clear_color.w, clear_color.w);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    glEnable(GL_LIGHTING);
-    glEnable(GL_LIGHT0);
-
-    glEnable(GL_NORMALIZE);
-    glEnable(GL_COLOR_MATERIAL);
-    glEnable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-
-    glMatrixMode(GL_PROJECTION);
-    glLoadIdentity();
-
-    gluPerspective(40, (GLdouble)display_w/(GLdouble)display_h, 0.1, 100);
-    glMatrixMode(GL_MODELVIEW);
-    glLoadIdentity();
-    gluLookAt(0,0,3.5f,   0,0,0,   0,1,0);
-
-    trackball.GetView();
-
-    trackball.Apply();
-    //if (showTrackBall)
-    //    trackball.DrawPostApply();
-
-    glDisable(GL_CULL_FACE);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, GL_TRUE);
-
-    GLDraw::glScale(3/MeshBox.Diag());
-    GLDraw::glTranslate(-MeshBox.Center());
-
-
-    if (showDevelopable)
-    {
-        //        Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
-        glPushAttrib(GL_ALL_ATTRIB_BITS);
-        glEnable(GL_DEPTH_TEST);
-        glEnable(GL_LIGHTING);
-        glEnable(GL_LIGHT0);
-
-        glEnable(GL_LIGHTING);
-        glEnable(GL_LIGHT0);
-
-        GLfloat light_specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
-        glLightfv(GL_LIGHT0, GL_SPECULAR, light_specular);
-
-        // Set up material properties
-        GLfloat material_specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
-        GLfloat shininess = 10.0f;
-        glMaterialfv(GL_FRONT, GL_SPECULAR, material_specular);
-        glMaterialf(GL_FRONT, GL_SHININESS, shininess);
-
-        Geo::Point3<ScalarType> solved_mesh_color(0.7,0.7, 0.7);
-        GLDraw::glColor(solved_mesh_color);
-
-        GLDraw::GLDrawBorders<ScalarType>(SolvedVertPos,SolvedFaces,NextFSolved,(ScalarType)20);
-        GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,SolvedFaces,
-                                            FaceNormalsSolved,VertNormalsSolved,
-                                            true,false,true,false,GLDraw::TRTriangle);//&SolvedFacesColor);
-        glPopAttrib();
-    }
-
-    if (showDevelopableConstraints)
-    {
-        GLDraw::GLDrawEdges<ScalarType>(DevCond.RefinedSolvedPos3D,
-                                        DevCond.SolvedDevelopabilityEdges,
-                                        10,Geo::Point3<ScalarType>(1,1,0));
-    }
-
-    if (showMesh)
-    {
-        //glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w, mesh_color.z * mesh_color.w, mesh_color.w);
-        glPushAttrib(GL_ALL_ATTRIB_BITS);
-        glLineWidth(line_thick);
-        GLDraw::DrawSurfaceMesh<ScalarType>(VertPos,Connectivity,FaceNormals,VertNormals,true,true,true,showDevelopable,GLDraw::TRTriangle,&FaceCol);
-        glPopAttrib();
-    }
-
-    if (has_cross_field)
-    {
-        ScalarType scaleVal=MeshBox.Diag()*(ScalarType)0.02;
-        if (showCross)
-            //GLDraw::DrawCrossFields<ScalarType>(VertCurv,scaleVal,maxQCrossVert,minQCrossVert);
-            GLDraw::DrawCrossFields<ScalarType>(FaceCurv,scaleVal,maxQCrossVert,minQCrossVert);
-
-        if (showSing)
-            GLDraw::DrawSingularity<ScalarType>(VertPos,SingIndex,SingValue);
-    }
-
-
-    //GLGraphDraw::GLCrossFieldGraph<ScalarType>::DrawNodes(TGraph,VertCurv,PathN,MeshBox.Diag()*0.005);
-
-
-    if (DrawSelectedPaths)
-    {
-        GLGraphDraw::GLCrossFieldGraph<ScalarType>::PathDrawParam PDParam;
-        PDParam.DrawPath=true;
-        GLGraphDraw::GLCrossFieldGraph<ScalarType>::DrawPaths(TGraph,VertCurv,PathSampl.
-                                                              SelectedPaths,MeshBox.Diag()*0.005,
-                                                              PDParam,PathColors);
-        //PDParam.DrawPath=false;
-    }
-
-
-
-    if (DrawCorners)
-        GLGraphDraw::GLDrawPatchData<ScalarType>::DrawCorners(PatchM);
-
-    if (DrawSides)
-        GLGraphDraw::GLDrawPatchData<ScalarType>::DrawSides(PatchM);
-
-    if (DrawInitalPos)
-    {
-        std::vector<int> StartIDX;
-        PathSampl.GetStartingNodes(StartIDX);
-        GLDraw::DrawVertices(VertPos,StartIDX);
-    }
-
-    if (DrawCandidates)
-        GLGraphDraw::GLDrawPatchData<ScalarType>::DrawCandidates(PathSampl,MeshBox.Diag()*0.005);
-}
+bool do_batch=false;
 
 int main(int argc, char *argv[])
 {
@@ -1168,16 +1384,76 @@ int main(int argc, char *argv[])
     PathMesh=std::string(argv[1]);
     LoadMesh(PathMesh);
     ProjectName=RemoveExtension(PathMesh);
+    MeshName=GetFilanameNoExtension(PathMesh);
 
-    if (argc==3)
+    if (argc>2)
     {
-        PathField=std::string(argv[2]);
-        std::cout<<"Loading Field"<<PathField.c_str()<<std::endl;
-        LoadField(PathField);
-        if (!has_cross_field)
-            std::cout<<"ERROR LOADING FIELD"<<std::endl;
+        for (int i=2;i<argc;i++)
+        {
+            if (std::string(argv[i])==std::string("batch"))
+            {
+                do_batch=true;
+                continue;
+            }
+            if (GetFileExtension(std::string(argv[i]))==std::string("ffield"))
+            {
+                PathField=std::string(argv[i]);
+                std::cout<<"Loading Field"<<PathField.c_str()<<std::endl;
+                LoadField(PathField);
+                std::cout<<"DONE"<<PathField.c_str()<<std::endl;
+
+                if (!has_cross_field)
+                    std::cout<<"ERROR LOADING FIELD"<<std::endl;
+                continue;
+            }
+            if (std::string(argv[i])==std::string("-dsmooth"))
+            {
+                PDeco.dynamic_smooth=true;
+                continue;
+            }
+            if (std::string(argv[i])==std::string("-fsmooth"))
+            {
+                if ((i+1)>=argc)continue;
+                float floatValue;
+                try {
+                    // Convert the command-line argument to a float
+                    floatValue = std::stof(argv[i+1]);
+                    // Use the float value as needed
+                    std::cout << "Float value: " << floatValue << std::endl;
+                } catch (const std::invalid_argument& e) {
+                    std::cerr << "Invalid argument: " << e.what() << std::endl;
+                    continue;
+                } catch (const std::out_of_range& e) {
+                    std::cerr << "Out of range error: " << e.what() << std::endl;
+                    continue;
+                }
+                SParam.GlobalSmoothVal=floatValue;
+            }
+            if (std::string(argv[i])==std::string("-devel"))
+            {
+                if ((i+1)>=argc)continue;
+                float floatValue;
+                try {
+                    // Convert the command-line argument to a float
+                    floatValue = std::stof(argv[i+1]);
+                    // Use the float value as needed
+                    std::cout << "Float value: " << floatValue << std::endl;
+                } catch (const std::invalid_argument& e) {
+                    std::cerr << "Invalid argument: " << e.what() << std::endl;
+                    continue;
+                } catch (const std::out_of_range& e) {
+                    std::cerr << "Out of range error: " << e.what() << std::endl;
+                    continue;
+                }
+                MaxDevErr=floatValue;
+            }
+        }
     }
 
+    if (do_batch)
+    {
+        BatchProcess();
+    }
     
     InitGLFW_Window();
 
@@ -1220,6 +1496,16 @@ int main(int argc, char *argv[])
 
         glfwMakeContextCurrent(window);
         glfwSwapBuffers(window);
+
+        if (do_batch)
+        {
+            UpdateCurrentDateTimeCompact();
+            CreateOutputFolder();
+            SaveScreenShots();
+            SaveSetup();
+            SaveAll();
+            do_batch=false;
+        }
     }
 
     // Cleanup
