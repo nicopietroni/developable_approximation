@@ -36,6 +36,7 @@
 #include <quadrangulation.h>
 #include <UV_multi_patch_param.h>
 #include <UV_utils.h>
+#include <UV_distortion.h>
 #include <connectivity.h>
 #include "pos3.h"
 typedef double ScalarType;
@@ -670,7 +671,7 @@ void RefineDevelopability()
         UVBoxC.Init(SubMeshVertPosUV[c]);
         std::vector<std::pair<int,int> > NewEdges;
         //ScalarType RefStep=UVBoxC.Diag()*0.1;
-        ScalarType RefStep=TriMeshBox.Diag()*0.02;
+        ScalarType RefStep=TriMeshBox.Diag()*0.01;
 
         //std::string PatchPath="patch_ruling_"+std::to_string(c)+".txt";
 //        bool printDBG=false;
@@ -688,12 +689,7 @@ void RefineDevelopability()
         DevelopablePatch<ScalarType>::RefinePatch(SubMeshesVertPos3D[c],SubMeshVertPosUV[c],
                                                   SubMeshesFaces[c],SubMeshCrossUV[c],
                                                   SubMeshesCorners[c],RefStep,NewEdges);//,PatchPath);
-//        if (c==47)
-//        {
-//            std::cout<<"New E:"<<NewEdges.size()<<std::endl;
-//            exit(0);
-//        }
-        //DevelopablePatch<ScalarType>::
+
 
         SubMeshDevelopableEdges[c]=NewEdges;
 
@@ -761,14 +757,23 @@ void RefineDevelopability()
 
 void Optimize()
 {
+
+    DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(RefinedTargetVertPos,RefinedConnectivityTriMesh);
+    RefinedSolvedVertPos=RefinedTargetVertPos;
+//    WriteOBJ("test_ref.obj",RefinedSolvedVertPos,RefinedConnectivityTriMesh);
+
     std::cout<<"Initializing Constraints"<<std::endl;
     DevApprox.Init(FixedPos);
 
     std::cout<<"solving"<<std::endl;
     DevApprox.Solve();
 
+    std::cout<<"transferring"<<std::endl;
+
     TrasferDeformationFromRefined();
 
+    std::cout<<"updating norma"<<std::endl;
+    Geo::getFFAdjacency(RefinedConnectivityTriMesh,NextFTriRefM,NextETriRefM);
     UpdateNormalMesh();
     std::cout<<"done"<<std::endl;
 
@@ -786,6 +791,23 @@ void Optimize()
     //                                                                            SolvedVertPosUV);
     //    SolvedMeshBoxUV.Init(SolvedVertPosUV);
 }
+
+void FinalSmooth()
+{
+    DevApprox.FinalSmooth();
+    TrasferDeformationFromRefined();
+
+    std::cout<<"updating norma"<<std::endl;
+    Geo::getFFAdjacency(RefinedConnectivityTriMesh,NextFTriRefM,NextETriRefM);
+    UpdateNormalMesh();
+    std::cout<<"done"<<std::endl;
+
+}
+
+//void UpdateDevStrategy()
+//{
+//    DevelopableEdges
+//}
 
 void UpdateDevStrategy()
 {
@@ -1489,6 +1511,10 @@ void SetRenderBar()
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "OPTIMIZE");
     if (ImGui::Button("Optimize Developability"))
         Optimize();
+
+    if (ImGui::Button("Final Smooth"))
+        FinalSmooth();
+
 //    static const char* itemsStategy[] = { "Nearest",
 //                                          "Laplacian"};
 //    ImGui::Combo("Solving Type", &CurrMetSel, itemsStategy, IM_ARRAYSIZE(itemsStategy));

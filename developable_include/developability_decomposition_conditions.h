@@ -10,6 +10,7 @@
 #include <point2.h>
 #include <point3.h>
 #include <UV_distortion.h>
+#include <UV_utils.h>
 
 #define MINDIST 0.5
 template <class ScalarType>
@@ -40,6 +41,8 @@ public:
     ScalarType RefDevStep;
     //ScalarType Percentile;
     bool writeDebug;
+    bool final_smooth;
+    bool make_border_consistent;
 
     virtual void UpdatePatchIndex(std::map<int,int> &PatchIdxRemap)override
     {
@@ -152,11 +155,13 @@ public:
                                                                             UVPatch,
                                                                             PatchM.SubPatchFaces[IndexPatch],
                                                                             Geo::UVDistortion<ScalarType>::AngleDist);
-        if (dist>0.5)
+        bool IsBijective=Geo::UVUtils<ScalarType>::Bijective(UVPatch,PatchM.SubPatchFaces[IndexPatch]);
+        if ((!IsBijective))//||(dist>0.5))
         {
             PerPatchHasParam[IndexPatch]=false;
             return;
         }
+
         //WriteOBJ("UVTest.obj",UVPatch,PatchM.SubPatchFaces[IndexPatch]);
 
         assert(PerPatchHasParam[IndexPatch]);
@@ -241,6 +246,12 @@ public:
             std::cout<<"Need Fixing:"<<ToFixPos.size()<<std::endl;
     }
 
+//    void GetAssembledRefinedMesh(std::vector<Geo::Point3<ScalarType> > RefinedSolvedPos3D,
+//                                 std::vector<std::vector<int> > RefinedFaces;)
+//    {
+
+//    }
+
     bool UpdateGlobalData(const Geo::PatchManaging<ScalarType> &PatchM)override
     {
         if (writeDebug)
@@ -309,6 +320,12 @@ public:
         if (writeDebug)
             std::cout<<"mapping developability constraints"<<std::endl;
 
+        if (make_border_consistent)
+        {
+            DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(RefinedTargetPos3D,RefinedFaces);
+            RefinedSolvedPos3D=RefinedTargetPos3D;
+        }
+
         //then map the developabilty constraints
         std::set<std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > > DevelConstrPos;
         for (size_t i=0;i<PatchM.NumPatches();i++)
@@ -372,10 +389,18 @@ public:
         std::vector<Geo::Point3<ScalarType> > ToFixPos;
         GetFixedPos(PatchM,ToFixPos);
 
-        DevApprox.Init(ToFixPos);
+        //if (!finalFlatten)
+            DevApprox.Init(ToFixPos);
+//        else
+//            DevApprox.InitFinalSmooth();
 
         DevApprox.Solve();
 
+        if (final_smooth)
+        {
+            std::cout<<"Smoothing all"<<std::endl;
+            DevApprox.FinalSmooth();
+        }
         if (writeDebug)
             std::cout<<"remapping back"<<std::endl;
 
@@ -479,8 +504,14 @@ public:
         //std::cout<<"test UV"<<std::endl;
 
         if (!PatchM.isDiskLike(IndexPatch))return false;
+
         if (PatchM.NumBorders(IndexPatch)!=1)return false;
+
+        //this is for the first patch
+        if (PerPatchHasParam.size()==0)return false;
+
         if (!PerPatchHasParam[IndexPatch])return false;
+
         if (SolvedFaceDistances.size()==0)return false;
 
         std::vector<ScalarType> FaceV;
@@ -493,8 +524,6 @@ public:
 
     std::string Name()const override
     {return std::string("developability");}
-
-
 
     void Init(const ScalarType _MaxErr,const ScalarType _RefDevStep)
     {
@@ -512,6 +541,9 @@ public:
         SolvedVertDistances=std::vector<ScalarType>(SolvedPos3D.size(),MaxErr);
         SolvedFaceDistances=std::vector<ScalarType>(Faces.size(),MaxErr);
         writeDebug=false;
+        final_smooth=false;
+        make_border_consistent=false;
+        //finalFlatten=false;
     }
 };
 

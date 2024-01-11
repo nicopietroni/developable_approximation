@@ -7,6 +7,8 @@
 #include <laplacian_solve.h>
 #include <cotangent.h>
 #include <solve/least_squares_lin_constraint_solver.h>
+#include <smooth_mesh.h>
+
 template <class ScalarType>
 class DevelopableApproximation
 {
@@ -261,6 +263,23 @@ private:
         }
     }
 
+//    void FixDevelopableVertices()
+//    {
+//        for (size_t i=0;i<TargetVertPos.size();i++)
+//        {
+//            if (!HasDevelopConstr[i])continue;
+//            for (size_t j=0;j<3;j++)
+//            {
+//                Geo::LinearConstraint<ScalarType> Constr;
+//                Constr.RHSide=TargetVertPos[i].V(j);
+//                Constr.Weight=DevelWeight;
+//                Geo::VarTerm<ScalarType> Var(i,j,1);
+//                Constr.LHSide.push_back(Var);
+//                LinConstr.push_back(Constr);
+//            }
+//        }
+//    }
+
 public:
 
     void Solve()
@@ -296,6 +315,28 @@ public:
         AddBoundarySmoothConstr();//BoundaryPos);
     }
 
+    void FinalSmooth()
+    {
+        std::vector<int> FixedV;
+        assert(HasDevelopConstr.size()==SolvedVertPos.size());
+        for (int i=0;i<(int)HasDevelopConstr.size();i++)
+        {
+            if (!HasDevelopConstr[i])continue;
+            FixedV.push_back(i);
+        }
+        std::vector<size_t> BorderV;
+        Geo::getBorderVert(ConnectivityMesh,BorderV);
+        FixedV.insert(FixedV.end(),BorderV.begin(),BorderV.end());
+
+//        (std::vector<Geo::Point3<ScalarType> > &VertPos,
+//                             const std::vector<std::vector<int> > &Faces,
+//                             int NumIte,
+//                             const std::vector<int> &FixedVert=std::vector<int>(),
+//                             ScalarType Damp=0.5)
+        Geo::SmoothLaplacian<ScalarType>(SolvedVertPos,ConnectivityMesh,50,FixedV,0);
+        //Geo::SmoothLaplacianImplicit<ScalarType>(SolvedVertPos,ConnectivityMesh,FixedV);
+    }
+
     DevelopableApproximation(std::vector<Geo::Point3<ScalarType > > &_TargetVertPos,
                              std::vector<Geo::Point3<ScalarType > > &_SolvedVertPos,
                              std::vector<std::vector<int> > &_ConnectivityMesh,
@@ -305,7 +346,6 @@ public:
         ConnectivityMesh(_ConnectivityMesh),
         DevelopEdges(_DevelopEdges)
     {
-
         LaplacianWeight=0.1;//0.001;
         PoximityWeight=0.1;//0.001;
         WeightBorderSmooth=0.4;//0.001;

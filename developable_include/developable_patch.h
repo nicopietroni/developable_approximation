@@ -8,13 +8,17 @@
 #include <box2.h>
 #include <Space_Query/triangle_grid_2D.h>
 #include <Space_Query/segment_grid_2D.h>
+#include <Space_Query/triangle_grid_3D.h>
+
 #include <mesh_refine.h>
 #include <mesh_functions.h>
 #include <mesh_sampling.h>
 #include <triangle2.h>
 #include <connectivity.h>
 #include <segment2.h>
+#include <segment3.h>
 #include <cross_field_functions.h>
+#include "IO/io_obj.h"
 
 #define MINSAMPLE_POINTS 10
 #define MINSAMPLE_SEGS 3
@@ -183,7 +187,7 @@ class DevelopablePatch
             //std::cout<<"Target D:"<<TargetD<<std::endl;
 
             if ((bestIdx!=-1)&&(maxDist>TargetD))
-            //if (bestIdx!=-1)
+                //if (bestIdx!=-1)
             {
                 Selected[bestIdx]=true;
                 TestSeg.push_back(CandidateSeg[bestIdx]);
@@ -332,7 +336,7 @@ class DevelopablePatch
         //        std::cout << "Time elapsed: 0 " << duration0.count() << " milliseconds" << std::endl;
 
         AddGreedyByDist(Seg0,Seg1,StepSize,SampledSeg);
-        std::cout<<"Sampled Segs:"<<SampledSeg.size()<<std::endl;
+        //std::cout<<"Sampled Segs:"<<SampledSeg.size()<<std::endl;
         //        auto end_time1 = std::chrono::high_resolution_clock::now();
 
         //        // Calculate the duration between the two time points
@@ -403,6 +407,38 @@ class DevelopablePatch
             Geo::Point2<ScalarType> P0=VertPosUV[IndexV0];
             Geo::Point2<ScalarType> P1=VertPosUV[IndexV1];
             BorderSeg.push_back(Geo::Segment2<ScalarType>(P0,P1));
+        }
+        SegIndex2D.Init(BorderSeg);
+    }
+
+    static void InitBorderSearch(const std::vector<Geo::Point3<ScalarType> > &VertPos3D,
+                                 const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+                                 const std::vector<std::vector<int> > &Faces,
+                                 std::vector<Geo::Segment2<ScalarType> > &BorderSeg,
+                                 std::vector<Geo::Segment2<ScalarType> > &BorderSeg3D,
+                                 Geo::SegmentSpatialIndex2D<ScalarType> &SegIndex2D)
+    {
+        BorderSeg.clear();
+        //initialize the grid with borders
+        std::vector<std::pair<int,int> > BorderE;
+        Geo::getBorderEdges(Faces,BorderE);
+
+        for (size_t i=0;i<BorderE.size();i++)
+        {
+            int IndexV0=BorderE[i].first;
+            int IndexV1=BorderE[i].second;
+            assert(IndexV0>=0);
+            assert(IndexV1>=0);
+            assert(IndexV0<VertPosUV.size());
+            assert(IndexV1<VertPosUV.size());
+
+            Geo::Point2<ScalarType> P0=VertPosUV[IndexV0];
+            Geo::Point2<ScalarType> P1=VertPosUV[IndexV1];
+            BorderSeg.push_back(Geo::Segment2<ScalarType>(P0,P1));
+
+            Geo::Point2<ScalarType> P3D0=VertPos3D[IndexV0];
+            Geo::Point2<ScalarType> P3D1=VertPos3D[IndexV1];
+            BorderSeg3D.push_back(Geo::Segment3<ScalarType>(P3D0,P3D0));
         }
         SegIndex2D.Init(BorderSeg);
     }
@@ -514,7 +550,7 @@ public:
         SegmentsGroups.clear();
         for (size_t i=0;i<IntervalAngle;i++)
         {
-            std::cout<<"step A"<<std::endl;
+            //std::cout<<"step A"<<std::endl;
             SegmentsGroups.resize(SegmentsGroups.size()+1);
             SampleParallelAtAngle(VertPosUV,Faces,StepSize,AngleStep*i,
                                   BorderSeg,SegIndex2D,TriIndex2D,
@@ -610,8 +646,8 @@ public:
         //SampleSegmentGenPos(VertPosUV,Faces,StepSize/2,Samples);
 
         SampleSegmentGenPos(VertPosUV,Faces,0,Samples);
-        std::cout<<"Corner Size:"<<CornersIDX.size()<<std::endl;
-        std::cout<<"Sampled Inital points:"<<Samples.size()<<std::endl;
+        //std::cout<<"Corner Size:"<<CornersIDX.size()<<std::endl;
+        //std::cout<<"Sampled Inital points:"<<Samples.size()<<std::endl;
         //get the combinations of side side
         std::set<std::pair<int,int> > SideToSideSet;
         std::set<std::pair<int,int> > SideToVertSet;
@@ -652,8 +688,8 @@ public:
         //            std::cout<<SideToVert[i].first<<","<<SideToVert[i].second<<std::endl;
 
 
-        std::cout<<"Side To Side:"<<SideToSide.size()<<std::endl;
-        std::cout<<"Side To Vert:"<<SideToVert.size()<<std::endl;
+//        std::cout<<"Side To Side:"<<SideToSide.size()<<std::endl;
+//        std::cout<<"Side To Vert:"<<SideToVert.size()<<std::endl;
 
         for (size_t i=0;i<SideToSide.size();i++)
         {
@@ -680,7 +716,7 @@ public:
 
             int IndexS=SideToVert[i].first;
             int IndexV=SideToVert[i].second;
-            std::cout<<"Checikig side Side:"<<IndexS<<" IndexV:"<<IndexV<<std::endl;
+            //std::cout<<"Checikig side Side:"<<IndexS<<" IndexV:"<<IndexV<<std::endl;
             Geo::Segment2<ScalarType> S0=GetSegmentSide(VertPosUV,CornersIDX,IndexS);
             Geo::Segment2<ScalarType> S1=GetSegmentVert(VertPosUV,CornersIDX,IndexV);
 
@@ -806,19 +842,19 @@ public:
 
         if (CornersIDX.size()<=1)
         {
-            std::cout<<"A 0"<<std::endl;
+            //std::cout<<"A 0"<<std::endl;
             SampleSegGroupsNoCorners(VertPosUV,Faces,StepSize,TriIndex2D,SegmentsGroups);
-            std::cout<<"A 1"<<std::endl;
+            //std::cout<<"A 1"<<std::endl;
 
         }
         if ((CornersIDX.size()==2))
         {
-            std::cout<<"B"<<std::endl;
+            //std::cout<<"B"<<std::endl;
             SampleSegGroupsTwoCorners(VertPosUV,Faces,CornersIDX,StepSize,TriIndex2D,SegmentsGroups);
         }
         if (CornersIDX.size()>2)
         {
-            std::cout<<"C"<<std::endl;
+            //std::cout<<"C"<<std::endl;
             SampleSegGroups(VertPosUV,Faces,CornersIDX,StepSize,SegmentsSide,SegmentsGroups);
         }
 
@@ -1861,7 +1897,6 @@ public:
         return true;
     }
 
-
     static void RefinePatch(std::vector<Geo::Point3<ScalarType> > &VertPos3D,
                             std::vector<Geo::Point2<ScalarType> > &VertPosUV,
                             std::vector<std::vector<int> > &Faces,
@@ -1899,8 +1934,110 @@ public:
         RefineMesh<ScalarType>::SplitMeshWithUVPolylines(VertPos3D,VertPosUV,
                                                          Faces,PolyL,
                                                          NewEdges,0,false);
+        //then retrieve the edges
 
     }
 
+    static void MakeConsistentAlongEdges(std::vector<Geo::Point3<ScalarType> > &VertPos,
+                                         std::vector<std::vector<int> > &Faces)
+    {
+
+        //WriteOBJ("test0.obj",VertPos,Faces);
+
+        bool inserted=false;
+        do{
+            std::vector<Geo::Point3<ScalarType> > VertPosMerged=VertPos;
+            std::vector<std::vector<int> > FacesMerged=Faces;
+            RemoveDuplicatedVert<ScalarType>(VertPosMerged,FacesMerged);
+
+            inserted=false;
+            std::vector<size_t> bordervIDX;
+            Geo::getBorderVert(FacesMerged,bordervIDX);
+
+            std::vector<std::pair<int,int> > BorderE;
+            Geo::getBorderEdges(FacesMerged,BorderE);
+            std::vector<Geo::Segment3<ScalarType> > BorderESeg;
+            for (size_t i=0;i<BorderE.size();i++)
+            {
+                int IndexV0=BorderE[i].first;
+                int IndexV1=BorderE[i].second;
+                Geo::Point3<ScalarType> P0=VertPosMerged[IndexV0];
+                Geo::Point3<ScalarType> P1=VertPosMerged[IndexV1];
+                BorderESeg.push_back(Geo::Segment3<ScalarType>(P0,P1));
+            }
+
+            ScalarType DistThr=AvgEdgeLen(VertPos,Faces)*0.000001;
+
+            std::map<Geo::Segment3<ScalarType> ,Geo::Point3<ScalarType> > SplitSeg;
+
+            //then find place to split
+            for (size_t i=0;i<bordervIDX.size();i++)
+            {
+                assert(bordervIDX[i]>=0);
+                assert(bordervIDX[i]<VertPosMerged.size());
+                Geo::Point3<ScalarType> CurrP=VertPosMerged[bordervIDX[i]];
+                for (size_t j=0;j<BorderESeg.size();j++)
+                {
+                    Geo::Segment3<ScalarType> curr_s=BorderESeg[j];
+                    curr_s.Sort();
+                    if (curr_s.P(0)==CurrP)continue;
+                    if (curr_s.P(1)==CurrP)continue;
+                    ScalarType currD=Geo::Distance(curr_s,CurrP);
+                    if (currD>DistThr)continue;
+                    SplitSeg[curr_s]=CurrP;
+                }
+            }
+
+            //then do the split
+            std::vector<std::vector<int> > NextF,NextE;
+            Geo::getFFAdjacency(FacesMerged,NextF,NextE);
+            std::vector<Geo::Point2<ScalarType> > PosUV(VertPos.size(),
+                                                        Geo::Point2<ScalarType>(0,0));
+            int size0=Faces.size();
+            std::set<std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > > MarkedE;
+
+            for (size_t i=0;i<size0;i++)
+            {
+                bool do_split=false;
+
+                bool to_split[3]={false,false,false};
+                Geo::Point3<ScalarType> Interp3D[3];
+                Geo::Point2<ScalarType> InterpUV[3];
+
+                for (size_t j=0;j<3;j++)
+                {
+                    //to_split[j]=false;
+                    if (NextF[i][j]!=-1)continue;
+
+                    int IndexV0=Faces[i][j];
+                    int IndexV1=Faces[i][(j+1)%3];
+                    Geo::Point3<ScalarType> P0=VertPos[IndexV0];
+                    Geo::Point3<ScalarType> P1=VertPos[IndexV1];
+                    Geo::Segment3<ScalarType> test_seg(P0,P1);
+                    test_seg.Sort();
+
+                    //to_split[j]=false;
+                    InterpUV[j]=Geo::Point2<ScalarType>(0,0);
+                    if (SplitSeg.count(test_seg)==0)continue;
+                    to_split[j]=true;
+
+                    Interp3D[j]=SplitSeg[test_seg];
+                    do_split=true;
+                }
+                if (!do_split)continue;
+                inserted=true;
+                //std::cout<<"Splitting"<<std::endl;
+                RefineMesh<ScalarType>::SplitTriangleFace(VertPos,PosUV,Faces,
+                                                          i,to_split,Interp3D,
+                                                          InterpUV,MarkedE);
+
+
+
+            }
+            //RemoveDuplicatedVert<ScalarType>(VertPosMerged,FacesMerged);
+        }while (inserted);
+        //WriteOBJ("test1.obj",VertPos,Faces);
+        //merge
+    }
 };
 #endif

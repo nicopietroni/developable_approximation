@@ -48,6 +48,8 @@
 #include <sstream>
 #include <filesystem>
 
+#define DEV_INTERVAL 0.01
+
 GLFWwindow* window;
 std::string PathMesh;
 std::string PathField;
@@ -77,6 +79,7 @@ bool DrawCorners=false;
 bool DrawSelectedPaths=true;
 bool DrawSides=false;
 bool showDevelopable=false;
+bool showRefinedDevelopable=false;
 bool showDevelopableConstraints=false;
 
 // [Win32] Our example includes a copy of glfw3.lib pre-compiled with VS2010 to maximize ease of testing and compatibility with old VS compilers.
@@ -112,6 +115,10 @@ std::vector<Geo::Point3<ScalarType > > SolvedFacesColor;
 std::vector<std::vector<int> > NextFSolved,NextESolved;
 std::vector<Geo::Point3<ScalarType> > FaceNormalsSolved;
 std::vector<Geo::Point3<ScalarType> > VertNormalsSolved;
+
+std::vector<std::vector<int> > NextFRefinedSolved,NextERefinedSolved;
+std::vector<Geo::Point3<ScalarType> > FaceNormalsRefinedSolved;
+std::vector<Geo::Point3<ScalarType> > VertNormalsRefinedSolved;
 
 Geo::TracingGraph<ScalarType> TGraph(Geo::GT_CrossField);
 
@@ -267,7 +274,6 @@ bool UpdateConditions()
 
 
 
-#define DEV_INTERVAL 0.01
 
 void InitConditions()
 {
@@ -333,6 +339,21 @@ void InitTracing()
     PathSampl.Init();
 }
 
+void UpdateDevelopableResult()
+{
+
+    Geo::getFFAdjacency(SolvedFaces,NextFSolved,NextESolved);
+    Geo::ComputeNormals(SolvedVertPos,SolvedFaces,
+                        FaceNormalsSolved,VertNormalsSolved);
+
+    Geo::getFFAdjacency(DevCond.RefinedFaces,NextFRefinedSolved,NextERefinedSolved);
+    Geo::ComputeNormals(DevCond.RefinedSolvedPos3D,DevCond.RefinedFaces,
+                        FaceNormalsRefinedSolved,VertNormalsRefinedSolved);
+
+    UpdateDevelopableColor();
+}
+
+
 void ReupdateDevelopFromScratch()
 {
     DevCond.Init(MeshBox.Diag()*MaxDevErr,MeshBox.Diag()*DEV_INTERVAL);
@@ -345,16 +366,28 @@ void ReupdateDevelopFromScratch()
         DrawSelectedPaths=false;
         showMesh=false;
         showDevelopable=true;
+        showRefinedDevelopable=false;
         showDevelopableConstraints=true;
     }
     else
         std::cout<<"NOT updated"<<std::endl;
 
-    Geo::getFFAdjacency(SolvedFaces,NextFSolved,NextESolved);
-    Geo::ComputeNormals(SolvedVertPos,SolvedFaces,
-                        FaceNormalsSolved,VertNormalsSolved);
-    UpdateDevelopableColor();
+    DevCond.final_smooth=true;
+    DevCond.make_border_consistent=true;
+    UpdateDevelopableResult();
+    DevCond.final_smooth=false;
+    DevCond.make_border_consistent=false;
+//    Geo::getFFAdjacency(SolvedFaces,NextFSolved,NextESolved);
+//    Geo::ComputeNormals(SolvedVertPos,SolvedFaces,
+//                        FaceNormalsSolved,VertNormalsSolved);
+
+//    Geo::getFFAdjacency(DevCond.RefinedFaces,NextFRefinedSolved,NextERefinedSolved);
+//    Geo::ComputeNormals(DevCond.RefinedSolvedPos3D,DevCond.RefinedFaces,
+//                        FaceNormalsRefinedSolved,VertNormalsRefinedSolved);
+
+//    UpdateDevelopableColor();
 }
+
 
 void AddAllPaths(bool upd_patches=true)
 {
@@ -442,6 +475,7 @@ void LoadMesh(const std::string &path)
     VertNormalsSolved=VertNormals;
     SolvedFacesColor=std::vector<Geo::Point3<ScalarType > >(SolvedFaces.size(),Geo::Point3<ScalarType >(0.8,0.8,0.8));
     UpdateColor();
+    PDeco.dynamic_smooth=true;
 }
 
 void LoadField(const std::string &path)
@@ -618,6 +652,7 @@ void SetRenderBar()
     }
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW RESULT");
     ImGui::Checkbox("Draw Developable", &showDevelopable);
+    ImGui::Checkbox("Draw Refined Developable", &showRefinedDevelopable);
     ImGui::Checkbox("Draw Developable Constraints", &showDevelopableConstraints);
     ImGui::End();
 }
@@ -801,7 +836,37 @@ void GLDrawMesh()
 
     if (showDevelopable)
     {
-        //        Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
+        Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
+//        glPushAttrib(GL_ALL_ATTRIB_BITS);
+//        glEnable(GL_DEPTH_TEST);
+//        glEnable(GL_LIGHTING);
+//        glEnable(GL_LIGHT0);
+
+//        glEnable(GL_LIGHTING);
+//        glEnable(GL_LIGHT0);
+
+//        GLfloat light_specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
+//        glLightfv(GL_LIGHT0, GL_SPECULAR, light_specular);
+
+//        // Set up material properties
+//        GLfloat material_specular[] = {1.0f, 1.0f, 1.0f, 1.0f};
+//        GLfloat shininess = 10.0f;
+//        glMaterialfv(GL_FRONT, GL_SPECULAR, material_specular);
+//        glMaterialf(GL_FRONT, GL_SHININESS, shininess);
+
+        Geo::Point3<ScalarType> solved_mesh_color(0.7,0.7, 0.7);
+        GLDraw::glColor(solved_mesh_color);
+
+        GLDraw::GLDrawBorders<ScalarType>(SolvedVertPos,SolvedFaces,NextFSolved,(ScalarType)10);
+        GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,SolvedFaces,
+                                            FaceNormalsSolved,VertNormalsSolved,
+                                            true,true,true,false,GLDraw::TRTriangle);//&SolvedFacesColor);
+        glPopAttrib();
+    }
+
+    if (showRefinedDevelopable)
+    {
+        Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
         glPushAttrib(GL_ALL_ATTRIB_BITS);
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_LIGHTING);
@@ -819,13 +884,14 @@ void GLDrawMesh()
         glMaterialfv(GL_FRONT, GL_SPECULAR, material_specular);
         glMaterialf(GL_FRONT, GL_SHININESS, shininess);
 
-        Geo::Point3<ScalarType> solved_mesh_color(0.7,0.7, 0.7);
+        Geo::Point3<ScalarType> solved_mesh_color(0.4,0.9, 0.5);
         GLDraw::glColor(solved_mesh_color);
 
-        GLDraw::GLDrawBorders<ScalarType>(SolvedVertPos,SolvedFaces,NextFSolved,(ScalarType)20);
-        GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos,SolvedFaces,
-                                            FaceNormalsSolved,VertNormalsSolved,
-                                            true,true,true,false,GLDraw::TRTriangle);//&SolvedFacesColor);
+        GLDraw::GLDrawBorders<ScalarType>(DevCond.RefinedSolvedPos3D,DevCond.RefinedFaces,
+                                          NextFRefinedSolved,(ScalarType)10);
+        GLDraw::DrawSurfaceMesh<ScalarType>(DevCond.RefinedSolvedPos3D,DevCond.RefinedFaces,
+                                            FaceNormalsRefinedSolved,VertNormalsRefinedSolved,
+                                            true,false,false,false,GLDraw::TRTriangle);//&SolvedFacesColor);
         glPopAttrib();
     }
 
@@ -846,6 +912,8 @@ void GLDrawMesh()
 
     if (showDevelopableConstraints)
     {
+
+
         GLDraw::GLDrawEdges<ScalarType>(DevCond.RefinedSolvedPos3D,
                                         DevCond.SolvedDevelopabilityEdges,
                                         10,Geo::Point3<ScalarType>(1,1,0));
@@ -856,7 +924,8 @@ void GLDrawMesh()
         //glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w, mesh_color.z * mesh_color.w, mesh_color.w);
         glPushAttrib(GL_ALL_ATTRIB_BITS);
         glLineWidth(line_thick);
-        GLDraw::DrawSurfaceMesh<ScalarType>(VertPos,Connectivity,FaceNormals,VertNormals,true,true,true,showDevelopable,GLDraw::TRTriangle,&FaceCol);
+        GLDraw::DrawSurfaceMesh<ScalarType>(VertPos,Connectivity,FaceNormals,VertNormals,true,true,true,
+                                            (showDevelopable||showRefinedDevelopable),GLDraw::TRTriangle,&FaceCol);
         glPopAttrib();
     }
 
@@ -1031,6 +1100,7 @@ void BatchProcess()
     SmoothPaths();
     std::cout<<"6 - Updating Shape"<<std::endl;
     ReupdateDevelopFromScratch();
+    //ReupdateDevelopFromScratch(true);
     std::cout<<"7 - Updating Colors"<<std::endl;
     UpdateColorsAfterPathChange();
 
