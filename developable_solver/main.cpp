@@ -39,6 +39,8 @@
 #include <UV_distortion.h>
 #include <connectivity.h>
 #include "pos3.h"
+#include "../developable_include/GL_developable.h"
+
 typedef double ScalarType;
 
 GLFWwindow* window;
@@ -89,8 +91,9 @@ std::vector<Geo::Point2<ScalarType> > TargetVertPosUV;
 std::vector<Geo::Point2<ScalarType> > SolvedVertPosUV;
 Geo::Box2<ScalarType> TriMeshBoxUV;
 
-
+typedef typename DevelopablePatch<ScalarType>::BendingConstr BendingConstrType;
 std::vector<std::pair<int,int> > DevelopableEdges;
+std::vector<BendingConstrType> BendConstrEdges;
 std::vector<Geo::Point3<ScalarType > > RefinedSolvedVertPos;
 std::vector<Geo::Point3<ScalarType > > RefinedTargetVertPos;
 std::vector<std::vector<int> > RefinedConnectivityTriMesh;
@@ -203,7 +206,8 @@ int curr_comp=-1;
 
 //////the developable approximation
 DevelopableApproximation<ScalarType> DevApprox(RefinedTargetVertPos,RefinedSolvedVertPos,
-                                               RefinedConnectivityTriMesh,DevelopableEdges);
+                                               RefinedConnectivityTriMesh,DevelopableEdges,
+                                               BendConstrEdges);
 
 //DevelopableStatistics<ScalarType> DevStats(TargetVertPos,SolvedVertPos,SolvedVertPosUV,ConnectivityMesh);
 
@@ -422,6 +426,9 @@ std::vector<std::vector<Geo::Point2<ScalarType> > > SubMeshVertPosUV;
 std::vector<std::vector<Field::CrossF<ScalarType> > > SubMeshCross3D,SubMeshCrossUV;
 std::vector<std::vector<std::pair<int,int>  > > SubMeshDevelopableEdges;
 
+std::vector<std::vector<BendingConstrType> > SubMeshBendConstrEdges;
+
+
 //std::vector<Geo::Point3<ScalarType> > BorderPos;
 std::vector<Geo::Point3<ScalarType> > FixedPos;
 
@@ -501,21 +508,21 @@ void PrepareSubMeshes()
     FixedPos.clear();
     //BorderPos.clear();
 
-//    std::vector<size_t> BorderV;
-//    Geo::getBorderVert(ConnectivityTriMesh,NextFTriM,BorderV);
-//    std::map<Geo::Point3<ScalarType>,int> BorderCount;
-//    for (size_t i=0;i<BorderV.size();i++)
-//    {
-//        Geo::Point3<ScalarType> P=TargetVertPos[BorderV[i]];
-//        BorderCount[P]++;
-//    }
+    //    std::vector<size_t> BorderV;
+    //    Geo::getBorderVert(ConnectivityTriMesh,NextFTriM,BorderV);
+    //    std::map<Geo::Point3<ScalarType>,int> BorderCount;
+    //    for (size_t i=0;i<BorderV.size();i++)
+    //    {
+    //        Geo::Point3<ScalarType> P=TargetVertPos[BorderV[i]];
+    //        BorderCount[P]++;
+    //    }
 
-//    for (size_t i=0;i<BorderV.size();i++)
-//    {
-//        Geo::Point3<ScalarType> P=TargetVertPos[BorderV[i]];
-//        assert(BorderCount.count(P)>0);
-//        if(BorderCount[P]==1)BorderPos.push_back(P);
-//    }
+    //    for (size_t i=0;i<BorderV.size();i++)
+    //    {
+    //        Geo::Point3<ScalarType> P=TargetVertPos[BorderV[i]];
+    //        assert(BorderCount.count(P)>0);
+    //        if(BorderCount[P]==1)BorderPos.push_back(P);
+    //    }
 
     std::vector<Geo::Point3<ScalarType > > TestVertPos=TargetVertPos;
     std::vector<std::vector<int> > TestConnectivityTriMesh=ConnectivityTriMesh;
@@ -531,13 +538,13 @@ void PrepareSubMeshes()
         Geo::Point3<ScalarType> CurrP=TestVertPos[BorderV1[i]];
         if (CornerPosSet.count(CurrP)>0)FixedPos.push_back(CurrP);
     }
-//    std::set<Geo::Point3<ScalarType> > BorderPosSet(BorderPos.begin(),BorderPos.end());
-//    for (size_t i=0;i<PatchCorners.size();i++)
-//    {
-//        Geo::Point3<ScalarType> CurrP=TargetVertPos[PatchCorners[i]];
-//        if (BorderPosSet.count(CurrP)==0)continue;
-//        FixedPos.push_back(CurrP);
-//    }
+    //    std::set<Geo::Point3<ScalarType> > BorderPosSet(BorderPos.begin(),BorderPos.end());
+    //    for (size_t i=0;i<PatchCorners.size();i++)
+    //    {
+    //        Geo::Point3<ScalarType> CurrP=TargetVertPos[PatchCorners[i]];
+    //        if (BorderPosSet.count(CurrP)==0)continue;
+    //        FixedPos.push_back(CurrP);
+    //    }
 }
 
 //std::vector<Geo::Segment2<ScalarType> > SampledSeg;
@@ -635,11 +642,11 @@ void TestSegments()
         PatchSegmentsSide.resize(PatchSegmentsSide.size()+1);
         if (SubMeshesCorners[c].size()<=2)continue;
         DevelopablePatch<ScalarType>::SampleSegGroups(SubMeshVertPosUV[c],
-                                                 SubMeshesFaces[c],
-                                                 SubMeshesCorners[c],
-                                                 StepSize,
-                                                 PatchSegmentsSide[c],
-                                                 PatchSegmentsGroups[c]);
+                                                      SubMeshesFaces[c],
+                                                      SubMeshesCorners[c],
+                                                      StepSize,
+                                                      PatchSegmentsSide[c],
+                                                      PatchSegmentsGroups[c]);
     }
     std::cout<<"DONE"<<std::endl;
 }
@@ -650,12 +657,16 @@ void RefineDevelopability()
     RefinedTargetVertPos.clear();
     RefinedConnectivityTriMesh.clear();
     DevelopableEdges.clear();
+    BendConstrEdges.clear();
     RefinedTargetVertPosUV.clear();
     RefinedSolvedVertPosUV.clear();
+    SubMeshDevelopableEdges.clear();
+    SubMeshBendConstrEdges.clear();
 
     //then cycle over each component
     int NumComponents=SubMeshesVertPos3D.size();
     SubMeshDevelopableEdges.resize(NumComponents);
+    SubMeshBendConstrEdges.resize(NumComponents);
 
     std::set<std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > > RefinedEPos;
     for (int c=0;c<NumComponents;c++)
@@ -674,24 +685,26 @@ void RefineDevelopability()
         ScalarType RefStep=TriMeshBox.Diag()*0.01;
 
         //std::string PatchPath="patch_ruling_"+std::to_string(c)+".txt";
-//        bool printDBG=false;
-//        if (c==30)
-//        {
-//            printDBG=true;
-//            WriteOBJ("test1.obj",
-//                     SubMeshesVertPos3D[c],
-//                     SubMeshesFaces[c]);
-//            WriteOBJ("test1UV.obj",
-//                     SubMeshVertPosUV[c],
-//                     SubMeshesFaces[c]);
-//        }
+        //        bool printDBG=false;
+        //        if (c==30)
+        //        {
+        //            printDBG=true;
+        //            WriteOBJ("test1.obj",
+        //                     SubMeshesVertPos3D[c],
+        //                     SubMeshesFaces[c]);
+        //            WriteOBJ("test1UV.obj",
+        //                     SubMeshVertPosUV[c],
+        //                     SubMeshesFaces[c]);
+        //        }
 
+        std::vector<BendingConstrType> BendingConstr;
         DevelopablePatch<ScalarType>::RefinePatch(SubMeshesVertPos3D[c],SubMeshVertPosUV[c],
                                                   SubMeshesFaces[c],SubMeshCrossUV[c],
-                                                  SubMeshesCorners[c],RefStep,NewEdges);//,PatchPath);
+                                                  SubMeshesCorners[c],RefStep,NewEdges,BendingConstr);//,PatchPath);
 
 
         SubMeshDevelopableEdges[c]=NewEdges;
+        SubMeshBendConstrEdges[c]=BendingConstr;
 
         for (size_t i=0;i<NewEdges.size();i++)
         {
@@ -740,6 +753,73 @@ void RefineDevelopability()
     std::sort(DevelopableEdges.begin(), DevelopableEdges.end());
     auto  last = std::unique(DevelopableEdges.begin(), DevelopableEdges.end());
     DevelopableEdges.erase(last, DevelopableEdges.end());
+
+    //map the bending constraints to the global one
+    //    std::map<Geo::Point3<ScalarType>, int> PosToIds;
+    //    for (size_t i=0;i<RefinedTargetVertPos.size();i++)
+    //        PosToIds[RefinedTargetVertPos[i]]=i;
+
+    //    //for (size_t c=0;c<SubMeshBendConstrEdges.size();c++)
+    //    for (size_t c=0;c<1;c++)
+    //        for (size_t i=0;i<SubMeshBendConstrEdges[c].size();i++)
+    //        {
+    //            BendingConstrType NewConstr=SubMeshBendConstrEdges[c][i];
+    //            std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > PosE[3];
+    //            PosE[0].first=SubMeshesVertPos3D[c][NewConstr.E[0].first];
+    //            PosE[0].second=SubMeshesVertPos3D[c][NewConstr.E[0].second];
+    //            PosE[1].first=SubMeshesVertPos3D[c][NewConstr.E[1].first];
+    //            PosE[1].second=SubMeshesVertPos3D[c][NewConstr.E[1].second];
+    //            PosE[2].first=SubMeshesVertPos3D[c][NewConstr.E[2].first];
+    //            PosE[2].second=SubMeshesVertPos3D[c][NewConstr.E[2].second];
+
+    //            assert(PosToIds.count(PosE[0].first)>0);
+    //            assert(PosToIds.count(PosE[0].second)>0);
+    //            assert(PosToIds.count(PosE[1].first)>0);
+    //            assert(PosToIds.count(PosE[1].second)>0);
+    //            assert(PosToIds.count(PosE[2].first)>0);
+    //            assert(PosToIds.count(PosE[2].second)>0);
+
+    //            NewConstr.E[0].first=PosToIds[PosE[0].first];
+    //            NewConstr.E[0].second=PosToIds[PosE[0].second];
+    //            NewConstr.E[1].first=PosToIds[PosE[1].first];
+    //            NewConstr.E[1].second=PosToIds[PosE[1].second];
+    //            NewConstr.E[2].first=PosToIds[PosE[2].first];
+    //            NewConstr.E[2].second=PosToIds[PosE[2].second];
+    //            BendConstrEdges.push_back(NewConstr);
+    //        }
+
+
+    int CurrV=0;
+    for (size_t c=0;c<SubMeshBendConstrEdges.size();c++)
+    {
+        for (size_t i=0;i<SubMeshBendConstrEdges[c].size();i++)
+        {
+            BendingConstrType NewConstr=SubMeshBendConstrEdges[c][i];
+            std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > PosE[3];
+            NewConstr.E[0].first+=CurrV;
+            NewConstr.E[0].second+=CurrV;
+            NewConstr.E[1].first+=CurrV;
+            NewConstr.E[1].second+=CurrV;
+            NewConstr.E[2].first+=CurrV;
+            NewConstr.E[2].second+=CurrV;
+            //NewConstr.Print();
+            //            assert(PosToIds.count(PosE[0].first)>0);
+            //            assert(PosToIds.count(PosE[0].second)>0);
+            //            assert(PosToIds.count(PosE[1].first)>0);
+            //            assert(PosToIds.count(PosE[1].second)>0);
+            //            assert(PosToIds.count(PosE[2].first)>0);
+            //            assert(PosToIds.count(PosE[2].second)>0);
+
+            //            NewConstr.E[0].first=PosToIds[PosE[0].first];
+            //            NewConstr.E[0].second=PosToIds[PosE[0].second];
+            //            NewConstr.E[1].first=PosToIds[PosE[1].first];
+            //            NewConstr.E[1].second=PosToIds[PosE[1].second];
+            //            NewConstr.E[2].first=PosToIds[PosE[2].first];
+            //            NewConstr.E[2].second=PosToIds[PosE[2].second];
+            BendConstrEdges.push_back(NewConstr);
+        }
+        CurrV+=SubMeshesVertPos3D[c].size();
+    }
     UpdateNormalMesh();
 }
 
@@ -758,11 +838,15 @@ void RefineDevelopability()
 void Optimize()
 {
 
+
+
     DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(RefinedTargetVertPos,RefinedConnectivityTriMesh);
     RefinedSolvedVertPos=RefinedTargetVertPos;
-//    WriteOBJ("test_ref.obj",RefinedSolvedVertPos,RefinedConnectivityTriMesh);
+    //    WriteOBJ("test_ref.obj",RefinedSolvedVertPos,RefinedConnectivityTriMesh);
 
     std::cout<<"Initializing Constraints"<<std::endl;
+    DevApprox.WeightBorderSmooth=1;
+
     DevApprox.Init(FixedPos);
 
     std::cout<<"solving"<<std::endl;
@@ -862,11 +946,13 @@ void DrawDevelopableConstraints3D()
         }
     }else
     {
+
         GLDraw::GLDrawEdges<ScalarType>(SubMeshesVertPos3D[curr_comp],
                                         SubMeshDevelopableEdges[curr_comp],
                                         10,Geo::Point3<ScalarType>(1,1,0));
     }
 }
+
 
 void DrawDevelopableConstraintsUV()
 {
@@ -892,6 +978,47 @@ void DrawDevelopableConstraintsUV()
     }
 }
 
+void DrawBendingConstraintsUV()
+{
+    //std::cout<<"Size:"<<BendConstrEdges.size()<<std::endl;
+
+    for (size_t i=0;i<BendConstrEdges.size();i++)
+    {
+        std::vector<Geo::Point2<ScalarType> >  UV;
+        UV.resize(3);
+        //BendConstrEdges[i].Print();
+        UV[0]=BendConstrEdges[i].InterpP(RefinedTargetVertPosUV,0);
+        UV[1]=BendConstrEdges[i].InterpP(RefinedTargetVertPosUV,1);
+        UV[2]=BendConstrEdges[i].InterpP(RefinedTargetVertPosUV,2);
+
+        GLDraw::GLDrawPolyline<ScalarType>(UV,Geo::Point3<ScalarType>(0,1,1),10);
+    }
+}
+
+void DrawBendingConstraints3D()
+{
+    //std::cout<<"Size:"<<BendConstrEdges.size()<<std::endl;
+    for (size_t i=0;i<BendConstrEdges.size();i++)
+    {
+        std::vector<Geo::Point3<ScalarType> >  PolyPos;
+        PolyPos.resize(3);
+        //BendConstrEdges[i].Print();
+        if (DrawSolvedForm)
+        {
+            PolyPos[0]=BendConstrEdges[i].InterpP(RefinedSolvedVertPos,0);
+            PolyPos[1]=BendConstrEdges[i].InterpP(RefinedSolvedVertPos,1);
+            PolyPos[2]=BendConstrEdges[i].InterpP(RefinedSolvedVertPos,2);
+        }
+        if (DrawTargetForm)
+        {
+            PolyPos[0]=BendConstrEdges[i].InterpP(RefinedTargetVertPos,0);
+            PolyPos[1]=BendConstrEdges[i].InterpP(RefinedTargetVertPos,1);
+            PolyPos[2]=BendConstrEdges[i].InterpP(RefinedTargetVertPos,2);
+        }
+
+        GLDraw::GLDrawPolyline<ScalarType>(PolyPos,Geo::Point3<ScalarType>(0,1,1),10);
+    }
+}
 
 void UpdateSolveStrategy()
 {
@@ -1515,10 +1642,10 @@ void SetRenderBar()
     if (ImGui::Button("Final Smooth"))
         FinalSmooth();
 
-//    static const char* itemsStategy[] = { "Nearest",
-//                                          "Laplacian"};
-//    ImGui::Combo("Solving Type", &CurrMetSel, itemsStategy, IM_ARRAYSIZE(itemsStategy));
-//    UpdateSolveStrategy();
+    //    static const char* itemsStategy[] = { "Nearest",
+    //                                          "Laplacian"};
+    //    ImGui::Combo("Solving Type", &CurrMetSel, itemsStategy, IM_ARRAYSIZE(itemsStategy));
+    //    UpdateSolveStrategy();
 
     //    ImGui::Checkbox("Rotation Invariant", &DevApprox.RotationCorrection);
 
@@ -1794,7 +1921,10 @@ void GLDrawData()
         GLTriDrawMeshUV();
 
         if (DrawConstraints)
+        {
             DrawDevelopableConstraintsUV();
+            DrawBendingConstraintsUV();
+        }
 
         if (DrawCrossField)
         {
@@ -1831,7 +1961,10 @@ void GLDrawData()
         GLTriDrawMesh3D();
         //}
         if (DrawConstraints)
+        {
             DrawDevelopableConstraints3D();
+            DrawBendingConstraints3D();
+        }
 
         if (DrawCrossField)
         {

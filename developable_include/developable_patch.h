@@ -293,6 +293,35 @@ class DevelopablePatch
         }
     }
 
+//    static void SampleSegmentGenPos(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+//                                    const std::vector<std::vector<int> > &Faces,
+//                                    const ScalarType StepSize,
+//                                    std::vector<Geo::Point2<ScalarType> > &Samples)
+//    {
+//        Samples.clear();
+//        std::vector<std::vector<int> > NextF,NextE;
+//        Geo::getFFAdjacency(Faces,NextF,NextE);
+//        std::vector<Geo::Point2<ScalarType> > AllSamples;
+//        for (size_t i=0;i<Faces.size();i++)
+//        {
+//            bool has_border=false;
+//            has_border|=(NextF[i][0]==-1);
+//            has_border|=(NextF[i][1]==-1);
+//            has_border|=(NextF[i][2]==-1);
+//            if (!has_border)continue;
+
+//            int IndexV0=Faces[i][0];
+//            int IndexV1=Faces[i][1];
+//            int IndexV2=Faces[i][2];
+//            Geo::Point2<ScalarType> P0=VertPosUV[IndexV0];
+//            Geo::Point2<ScalarType> P1=VertPosUV[IndexV1];
+//            Geo::Point2<ScalarType> P2=VertPosUV[IndexV2];
+//            Geo::Point2<ScalarType> BaryP=(P0+P1+P2)/3;
+//            AllSamples.push_back(BaryP);
+//        }
+//        Samples=AllSamples;
+//    }
+
     static void DeriveSegments(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
                                //const std::vector<std::vector<int> > &Faces,
                                std::vector<Geo::Point2<ScalarType> > &InitSamples,
@@ -688,8 +717,8 @@ public:
         //            std::cout<<SideToVert[i].first<<","<<SideToVert[i].second<<std::endl;
 
 
-//        std::cout<<"Side To Side:"<<SideToSide.size()<<std::endl;
-//        std::cout<<"Side To Vert:"<<SideToVert.size()<<std::endl;
+        //        std::cout<<"Side To Side:"<<SideToSide.size()<<std::endl;
+        //        std::cout<<"Side To Vert:"<<SideToVert.size()<<std::endl;
 
         for (size_t i=0;i<SideToSide.size();i++)
         {
@@ -817,6 +846,7 @@ public:
             LenghtCurv=std::max(LenghtCurv,LenghtStraight);
             CurrGroupDiff+=(LenghtCurv-LenghtStraight)/LenghtStraight;
         }
+
         //priority is inverse of the difference
         return (-CurrGroupDiff);
     }
@@ -1897,6 +1927,223 @@ public:
         return true;
     }
 
+    struct BendingConstr
+    {
+        std::pair<int,int> E[3];
+        ScalarType Lambda[3];
+        ScalarType alpha;
+
+        BendingConstr()
+        {
+            E[0]=std::pair<int,int>(-1,-1);
+            E[1]=std::pair<int,int>(-1,-1);
+            E[2]=std::pair<int,int>(-1,-1);
+            Lambda[0]=-1;
+            Lambda[1]=-1;
+            Lambda[2]=-1;
+            alpha=-1;
+        }
+
+        Geo::Point3<ScalarType> P(const std::vector<Geo::Point3<ScalarType> > &VertPos3D,
+                                  int IndexE,int IndexS)
+        {
+           assert(IndexE>=0);
+           assert(IndexE<3);
+           assert(IndexS>=0);
+           assert(IndexS<2);
+           int IndexV=-1;
+           if (IndexS==0)
+               IndexV=E[IndexE].first;
+           else
+               IndexV=E[IndexE].second;
+           assert(IndexV>=0);
+           assert(IndexV<VertPos3D.size());
+           return (VertPos3D[IndexV]);
+        }
+
+        Geo::Point2<ScalarType> P(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+                                  int IndexE,int IndexS)
+        {
+           assert(IndexE>=0);
+           assert(IndexE<3);
+           assert(IndexS>=0);
+           assert(IndexS<2);
+           int IndexV=-1;
+           if (IndexS==0)
+               IndexV=E[IndexE].first;
+           else
+               IndexV=E[IndexE].second;
+           assert(IndexV>=0);
+           assert(IndexV<VertPosUV.size());
+           return (VertPosUV[IndexV]);
+        }
+
+        Geo::Point2<ScalarType> InterpP(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,int IndexE)
+        {
+            Geo::Point2<ScalarType> P0=P(VertPosUV,IndexE,0);
+            Geo::Point2<ScalarType> P1=P(VertPosUV,IndexE,1);
+            return (P0*Lambda[IndexE]+P1*(1-Lambda[IndexE]));
+        }
+
+        void UpdateAlpha(const std::vector<Geo::Point2<ScalarType> > &VertPosUV)
+        {
+            Geo::Point2<ScalarType> P0=InterpP(VertPosUV,0);
+            Geo::Point2<ScalarType> P1=InterpP(VertPosUV,1);
+            Geo::Point2<ScalarType> P2=InterpP(VertPosUV,2);
+            alpha=1-(P0-P1).Norm()/(P2-P0).Norm();
+        }
+
+        Geo::Point3<ScalarType> InterpP(const std::vector<Geo::Point3<ScalarType> > &VertPosUV,int IndexE)
+        {
+            Geo::Point3<ScalarType> P0=P(VertPosUV,IndexE,0);
+            Geo::Point3<ScalarType> P1=P(VertPosUV,IndexE,1);
+            return (P0*Lambda[IndexE]+P1*(1-Lambda[IndexE]));
+        }
+
+        void Print()
+        {
+            std::cout<<"E0:"<<E[0].first<<","<<E[0].second<<std::endl;
+            std::cout<<"E1:"<<E[1].first<<","<<E[1].second<<std::endl;
+            std::cout<<"E2:"<<E[2].first<<","<<E[2].second<<std::endl;
+        }
+    };
+
+    static void FindBendingConstraints(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+                                       const std::vector<std::vector<int> > &Faces,
+                                       const std::vector<Geo::Segment2<ScalarType> > &SelectedSeg,
+                                       const std::vector<std::pair<int,int> > &NewEdges,
+                                       //const ScalarType StepSize,
+                                       std::vector<BendingConstr> &BendingPenalty)
+    {
+        BendingPenalty.clear();
+
+        Geo::SegmentSpatialIndex2D<ScalarType> SegIndex2D;
+        std::vector<Geo::Segment2<ScalarType> > ToTestSeg;
+
+        //initialize the grid with borders and nex segs
+        std::vector<std::pair<int,int> > BorderE;
+        Geo::getBorderEdges(Faces,BorderE);
+
+//        for (size_t i=0;i<BorderE.size();i++)
+//        {
+//            BendingConstr BConstr;
+//            BConstr.E[0].first=BorderE[i].first;
+//            BConstr.E[0].second=BorderE[i].second;
+//            BConstr.E[1].first=BorderE[i].first;
+//            BConstr.E[1].second=BorderE[i].second;
+//            BConstr.E[2].first=BorderE[i].first;
+//            BConstr.E[2].second=BorderE[i].second;
+//            BendingPenalty.push_back(BConstr);
+//        }
+//        return;
+
+        for (size_t i=0;i<BorderE.size();i++)
+        {
+            int IndexV0=BorderE[i].first;
+            int IndexV1=BorderE[i].second;
+            assert(IndexV0>=0);
+            assert(IndexV1>=0);
+            assert(IndexV0<VertPosUV.size());
+            assert(IndexV1<VertPosUV.size());
+
+            Geo::Point2<ScalarType> P0=VertPosUV[IndexV0];
+            Geo::Point2<ScalarType> P1=VertPosUV[IndexV1];
+            ToTestSeg.push_back(Geo::Segment2<ScalarType>(P0,P1));
+        }
+        for (size_t i=0;i<NewEdges.size();i++)
+        {
+            int IndexV0=NewEdges[i].first;
+            int IndexV1=NewEdges[i].second;
+            assert(IndexV0>=0);
+            assert(IndexV1>=0);
+            assert(IndexV0<VertPosUV.size());
+            assert(IndexV1<VertPosUV.size());
+
+            Geo::Point2<ScalarType> P0=VertPosUV[IndexV0];
+            Geo::Point2<ScalarType> P1=VertPosUV[IndexV1];
+            ToTestSeg.push_back(Geo::Segment2<ScalarType>(P0,P1));
+        }
+
+        std::vector<std::pair<int,int> > ExtremeV=BorderE;
+        ExtremeV.insert(ExtremeV.end(),NewEdges.begin(),NewEdges.end());
+        SegIndex2D.Init(ToTestSeg);
+
+        std::vector<Geo::Point2<ScalarType> > Ori;
+        std::vector<Geo::Point2<ScalarType> > Dir0;
+        std::vector<Geo::Point2<ScalarType> > Dir2;
+
+        //then start sampling the segment
+        int numInterval=4;
+        Geo::Box2<ScalarType> UVBox;
+        UVBox.Init(VertPosUV);
+        for (size_t i=0;i<SelectedSeg.size();i++)
+        {
+            Geo::Segment2<ScalarType> curr_s=SelectedSeg[i];
+//            int numInterval=floor(0.5+Geo::Lenght(curr_s)/StepSize);
+//            numInterval=std::max(numInterval,minInterval+1);
+            ScalarType StepSize=Geo::Lenght(curr_s)/numInterval;
+
+            Geo::Point2<ScalarType> StepDir=curr_s.P(1)-curr_s.P(0);
+            StepDir.Normalize();
+            Geo::Point2<ScalarType> OrigP=curr_s.P(0)+StepDir*StepSize/2;
+
+            for (int j=0;j<numInterval;j++)
+            {
+                Geo::Point2<ScalarType> CurrP=OrigP;
+                CurrP+=StepDir*StepSize*j;
+
+                //start from half step
+                Ori.push_back(CurrP);
+
+                Geo::Point2<ScalarType> OrthoDir=StepDir;
+                OrthoDir.Normalize();
+                OrthoDir=Geo::Orthogonal(OrthoDir);
+                OrthoDir=OrthoDir*UVBox.Diag();
+                Dir0.push_back(OrthoDir);
+                Dir2.push_back(-OrthoDir);
+            }
+        }
+
+        assert(Ori.size()==Dir0.size());
+        assert(Ori.size()==Dir2.size());
+        assert(Ori.size()>=numInterval);
+
+        for (size_t i=0;i<Ori.size();i++)
+        {
+
+           //find the three points
+           BendingConstr BConstr;
+
+           //set the central V
+           int closIDX;
+           ScalarType lambda1;
+           SegIndex2D.ClosestSeg(ToTestSeg,Ori[i],closIDX,BConstr.Lambda[1]);
+           assert(closIDX>=0);
+           assert(closIDX<ExtremeV.size());
+           BConstr.E[1]=ExtremeV[closIDX];
+
+           //move a bit to not intersect the same
+           Geo::Point2<ScalarType> Orig_mv0=Ori[i]+Dir0[i]*0.000001;
+           Geo::Point2<ScalarType> Orig_mv1=Ori[i]+Dir2[i]*0.000001;
+
+           int IntIdx0=-1;
+           bool found0=SegIndex2D.FirstInteresect(ToTestSeg,Orig_mv0,Dir0[i],IntIdx0,BConstr.Lambda[0]);
+           if (!found0)continue;
+           assert(IntIdx0>=0);
+           assert(IntIdx0<ExtremeV.size());
+           BConstr.E[0]=ExtremeV[IntIdx0];
+
+           int IntIdx2=-1;
+           bool found2=SegIndex2D.FirstInteresect(ToTestSeg,Orig_mv1,Dir2[i],IntIdx2,BConstr.Lambda[2]);
+           if (!found2)continue;
+           assert(IntIdx2>=0);
+           assert(IntIdx2<ExtremeV.size());
+           BConstr.E[2]=ExtremeV[IntIdx2];
+           BConstr.UpdateAlpha(VertPosUV);
+           BendingPenalty.push_back(BConstr);
+        }
+    }
+
     static void RefinePatch(std::vector<Geo::Point3<ScalarType> > &VertPos3D,
                             std::vector<Geo::Point2<ScalarType> > &VertPosUV,
                             std::vector<std::vector<int> > &Faces,
@@ -1904,6 +2151,7 @@ public:
                             const std::vector<int> &CornersIDX,
                             const ScalarType StepSize,
                             std::vector<std::pair<int,int> > &NewEdges,
+                            std::vector<BendingConstr> &BendingConstr,
                             bool printDBG=false)/*,
                             RefineMode RFMode=RFSide,
                             std::string SavePath=std::string())*/
@@ -1936,6 +2184,7 @@ public:
                                                          NewEdges,0,false);
         //then retrieve the edges
 
+        FindBendingConstraints(VertPosUV,Faces,SelectedSeg,NewEdges,BendingConstr);
     }
 
     static void MakeConsistentAlongEdges(std::vector<Geo::Point3<ScalarType> > &VertPos,

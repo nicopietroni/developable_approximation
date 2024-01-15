@@ -8,10 +8,14 @@
 #include <cotangent.h>
 #include <solve/least_squares_lin_constraint_solver.h>
 #include <smooth_mesh.h>
+#include "developable_patch.h"
 
 template <class ScalarType>
 class DevelopableApproximation
 {
+
+    typedef typename DevelopablePatch<ScalarType>::BendingConstr BendingConstrType;
+
 public:
     enum WeightType{WTUniform,WTCotangentTarget};
 
@@ -20,16 +24,19 @@ public:
     std::vector<Geo::Point3<ScalarType > > &SolvedVertPos;
     std::vector<std::vector<int> > &ConnectivityMesh;
     std::vector<std::pair<int,int> > &DevelopEdges;
+    std::vector<BendingConstrType> &BendingConstr;
 
     //the box of the total mesh
     Geo::Box3<ScalarType> MeshBox;
 
+    ScalarType BendingWeight;
     ScalarType LaplacianWeight;
     ScalarType PoximityWeight;
     ScalarType DevelWeight;
     ScalarType WeightSeamConstr;
     ScalarType WeightFixedConstr;
     ScalarType WeightBorderSmooth;
+
 
 private:
 
@@ -154,8 +161,10 @@ private:
         Geo::FindLaplaciaDataForMesh<ScalarType>(TargetVertPos,ConnectivityMesh,Kernel,
                                                  Laplacian,Weights,MT_Triangle,true);
 
-        if (!OriginalLapl)
-            Geo::RemoveLaplacianAlongNormal(TargetVertPos,ConnectivityMesh,Laplacian);
+//        WriteOBJ("test.obj",TargetVertPos,ConnectivityMesh);
+//        exit(0);
+//        if (!OriginalLapl)
+//            Geo::RemoveLaplacianAlongNormal(TargetVertPos,ConnectivityMesh,Laplacian);
 
         for (size_t i=0;i<TargetVertPos.size();i++)
         {
@@ -175,8 +184,8 @@ private:
                 {
                     int IndexVarNeigh=Kernel[IndexVar][n];
                     ScalarType NeighW=Weights[i][n];
-                    Geo::Point3<ScalarType> CurrLap=Laplacian[i][n];
-                    //Constr.RHSide+=(CurrLap.V(Comp)*NeighW);
+//                    Geo::Point3<ScalarType> CurrLap=Laplacian[i][n];
+//                    Constr.RHSide+=(CurrLap.V(Comp)*NeighW);
                     Constr.RHSide=0;
 
                     Geo::VarTerm<ScalarType> Var(IndexVarNeigh,Comp,-NeighW);
@@ -237,6 +246,7 @@ private:
 
     void AddBoundarySmoothConstr()//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos)
     {
+        if (WeightBorderSmooth==0)return;
         std::vector<std::pair<int,int> > BorderE;
         Geo::getBorderEdges(ConnectivityMesh,BorderE);
 
@@ -246,10 +256,10 @@ private:
         {
             int IndexV0=BorderE[i].first;
             int IndexV1=BorderE[i].second;
-//            Geo::Point3<ScalarType> P0=TargetVertPos[IndexV0];
-//            Geo::Point3<ScalarType> P1=TargetVertPos[IndexV1];
-//            if (BoundaryPosSet.count(P0)>0)continue;
-//            if (BoundaryPosSet.count(P1)>0)continue;
+            //            Geo::Point3<ScalarType> P0=TargetVertPos[IndexV0];
+            //            Geo::Point3<ScalarType> P1=TargetVertPos[IndexV1];
+            //            if (BoundaryPosSet.count(P0)>0)continue;
+            //            if (BoundaryPosSet.count(P1)>0)continue;
             for (size_t c=0;c<3;c++)
             {
                 Geo::LinearConstraint<ScalarType> Constr;
@@ -263,22 +273,59 @@ private:
         }
     }
 
-//    void FixDevelopableVertices()
-//    {
-//        for (size_t i=0;i<TargetVertPos.size();i++)
-//        {
-//            if (!HasDevelopConstr[i])continue;
-//            for (size_t j=0;j<3;j++)
-//            {
-//                Geo::LinearConstraint<ScalarType> Constr;
-//                Constr.RHSide=TargetVertPos[i].V(j);
-//                Constr.Weight=DevelWeight;
-//                Geo::VarTerm<ScalarType> Var(i,j,1);
-//                Constr.LHSide.push_back(Var);
-//                LinConstr.push_back(Constr);
-//            }
-//        }
-//    }
+    void AddBendingConstr()//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos)
+    {
+       for (size_t i=0;i<BendingConstr.size();i++)
+       {
+           ScalarType l0=BendingConstr[i].Lambda[0];
+           ScalarType l1=BendingConstr[i].Lambda[1];
+           ScalarType l2=BendingConstr[i].Lambda[2];
+           ScalarType alpha=BendingConstr[i].alpha;
+           int IndexV0E0=BendingConstr[i].E[0].first;
+           int IndexV1E0=BendingConstr[i].E[0].second;
+           int IndexV0E1=BendingConstr[i].E[1].first;
+           int IndexV1E1=BendingConstr[i].E[1].second;
+           int IndexV0E2=BendingConstr[i].E[2].first;
+           int IndexV1E2=BendingConstr[i].E[2].second;
+
+           //CENTER     l1*(IndexV0E1)+(1-l1)*(IndexV1E1)
+           //FIRST V    alpha*l0(IndexV0E0)+alpha*(1-l0)*(IndexV1E0)
+           //SECOND V   (1-alpha)*l2(IndexV0E2)+(1-alpha)*(1-l2)(IndexV1E2)
+
+           for (size_t c=0;c<3;c++)
+           {
+               Geo::LinearConstraint<ScalarType> Constr;
+               Constr.Weight=BendingWeight;
+               Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0E1,c,-l1));
+               Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1E1,c,-(1-l1)));
+
+               Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0E0,c,alpha*l0));
+               Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1E0,c,alpha*(1-l0)));
+
+               Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0E2,c,(1-alpha)*l2));
+               Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1E2,c,(1-alpha)*(1-l2)));
+               Constr.RHSide=0;
+               LinConstr.push_back(Constr);
+           }
+       }
+    }
+
+    //    void FixDevelopableVertices()
+    //    {
+    //        for (size_t i=0;i<TargetVertPos.size();i++)
+    //        {
+    //            if (!HasDevelopConstr[i])continue;
+    //            for (size_t j=0;j<3;j++)
+    //            {
+    //                Geo::LinearConstraint<ScalarType> Constr;
+    //                Constr.RHSide=TargetVertPos[i].V(j);
+    //                Constr.Weight=DevelWeight;
+    //                Geo::VarTerm<ScalarType> Var(i,j,1);
+    //                Constr.LHSide.push_back(Var);
+    //                LinConstr.push_back(Constr);
+    //            }
+    //        }
+    //    }
 
 public:
 
@@ -308,11 +355,24 @@ public:
     {
         InitHasDevelopConstr();
         LinConstr.clear();
-        AddDevelopConstraints();
-        AddProximityConstraints(ToFixPos);
-        AddSeamConstraints();
-        AddLaplacianConstraints();
-        AddBoundarySmoothConstr();//BoundaryPos);
+
+        if (DevelWeight>0)
+            AddDevelopConstraints();
+
+        if (PoximityWeight>0)
+            AddProximityConstraints(ToFixPos);
+
+        if (WeightSeamConstr>0)
+            AddSeamConstraints();
+
+        if (LaplacianWeight>0)
+            AddLaplacianConstraints();
+
+        if (WeightBorderSmooth>0)
+            AddBoundarySmoothConstr();//BoundaryPos);
+
+        if (BendingWeight>0)
+            AddBendingConstr();
     }
 
     void FinalSmooth()
@@ -328,11 +388,11 @@ public:
         Geo::getBorderVert(ConnectivityMesh,BorderV);
         FixedV.insert(FixedV.end(),BorderV.begin(),BorderV.end());
 
-//        (std::vector<Geo::Point3<ScalarType> > &VertPos,
-//                             const std::vector<std::vector<int> > &Faces,
-//                             int NumIte,
-//                             const std::vector<int> &FixedVert=std::vector<int>(),
-//                             ScalarType Damp=0.5)
+        //        (std::vector<Geo::Point3<ScalarType> > &VertPos,
+        //                             const std::vector<std::vector<int> > &Faces,
+        //                             int NumIte,
+        //                             const std::vector<int> &FixedVert=std::vector<int>(),
+        //                             ScalarType Damp=0.5)
         Geo::SmoothLaplacian<ScalarType>(SolvedVertPos,ConnectivityMesh,50,FixedV,0);
         //Geo::SmoothLaplacianImplicit<ScalarType>(SolvedVertPos,ConnectivityMesh,FixedV);
     }
@@ -340,18 +400,21 @@ public:
     DevelopableApproximation(std::vector<Geo::Point3<ScalarType > > &_TargetVertPos,
                              std::vector<Geo::Point3<ScalarType > > &_SolvedVertPos,
                              std::vector<std::vector<int> > &_ConnectivityMesh,
-                             std::vector<std::pair<int,int> > &_DevelopEdges):
+                             std::vector<std::pair<int,int> > &_DevelopEdges,
+                             std::vector<BendingConstrType> &_BendingConstr):
         TargetVertPos(_TargetVertPos),
         SolvedVertPos(_SolvedVertPos),
         ConnectivityMesh(_ConnectivityMesh),
-        DevelopEdges(_DevelopEdges)
+        DevelopEdges(_DevelopEdges),
+        BendingConstr(_BendingConstr)
     {
+        BendingWeight=0;//4;
         LaplacianWeight=0.1;//0.001;
         PoximityWeight=0.1;//0.001;
-        WeightBorderSmooth=0.4;//0.001;
+        WeightBorderSmooth=0;//0.001;
         DevelWeight=1000000;
         WeightSeamConstr=100;
-        WeightFixedConstr=1;
+        WeightFixedConstr=10;
     }
 };
 #endif
