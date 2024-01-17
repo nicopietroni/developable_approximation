@@ -39,7 +39,7 @@
 #include <Space_Query/point_grid_3D.h>
 #include <Space_Query/triangle_grid_3D.h>
 #include "../developable_include/developability_decomposition_conditions.h"
-
+#include "svg_exporter.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "./external/stb_image_write.h"
 
@@ -49,6 +49,7 @@
 #include <sstream>
 #include <filesystem>
 #include <plane3.h>
+#include <UV_multi_patch_param.h>
 
 #define DEV_INTERVAL 0.01
 
@@ -58,7 +59,8 @@ std::string PathField;
 std::string ProjectName;
 std::string MeshName;
 
-UI::OrbitBall trackball;
+UI::OrbitBall trackball,trackballUV;
+
 ImVec4 clear_color = ImVec4(1.0f, 1.0f, 1.0f, 1.00f);
 //ImVec4 mesh_color = ImVec4(0.79f, 0.9f, 0.87f, 1.00f);
 float line_thick=1.f;
@@ -66,7 +68,7 @@ int selected_rend_item = 5;
 
 bool DrawInitalPos=false;
 bool DrawCandidates=false;
-
+bool ShowUV=false;
 bool DrawSamplesPaths=false;
 
 
@@ -205,6 +207,12 @@ Geo::Plane3<ScalarType> SymmetryPlane;
 bool ShowSymmPlane=false;
 bool Symmetrize=false;
 
+Geo::Box2<ScalarType> TriMeshBoxUV;
+std::vector<Geo::Point2<ScalarType> > UVSolvedMesh;
+std::vector<Geo::Point2<ScalarType>> UVSolvedRefinedMesh;
+
+bool HasUVMapping=false;
+
 void InitSymmetryPlane()
 {
     Geo::Point3<ScalarType> Center=MeshBox.Center();
@@ -218,7 +226,7 @@ void RemoveSymmetryLineIfPossible()
 {
     std::cout<<"Removing Symmetry "<<std::endl;
     for (size_t i=0;i<PathSampl.SelectedPaths.size()-1;i++)
-       PDeco.FixedPaths.insert(i);
+        PDeco.FixedPaths.insert(i);
 
     DevCond.MaxErr=std::numeric_limits<ScalarType>::max();
     PDeco.RemovePaths();
@@ -228,6 +236,15 @@ void RemoveSymmetryLineIfPossible()
     //ReupdateDevelopFromScratch();
 }
 
+void ParametrizeSolved()
+{
+    std::cout<<"Parametrizing Original"<<std::endl;
+    Geo::UVMultiPatchParam<ScalarType>::Arap(SolvedVertPos,SolvedFaces,UVSolvedMesh,true);
+    std::cout<<"Parametrizing refined"<<std::endl;
+    Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true);
+    TriMeshBoxUV.Init(UVSolvedMesh);
+    HasUVMapping=true;
+}
 
 void UpdateDevelopableColor()
 {
@@ -424,213 +441,6 @@ void SplitMeshPlane()
     UpdateColor();
 }
 
-//void ReassembleMesh()
-//{
-//    std::set<int> MiddleV;
-//    for (size_t i=0;i<SplittedSeqV.size();i++)
-//        MiddleV.insert(SplittedSeqV[i].begin(),SplittedSeqV[i].end());
-
-
-//    //mirror the mesh
-//    MirrorMesh<ScalarType>(VertPos,Connectivity,SymmetryPlane,MiddleV);
-
-
-//    std::vector<Field::CrossF<ScalarType> > FaceCurvMirr,VertCurvMirr;
-//    FaceCurvMirr=FaceCurv;
-//    VertCurvMirr=VertCurv;
-
-//    MirrorCross(VertCurvMirr,SymmetryPlane);
-//    MirrorCross(FaceCurvMirr,SymmetryPlane);
-
-//    //then mirror the field
-//    VertCurv.insert(VertCurv.end(),VertCurvMirr.begin(),VertCurvMirr.end());
-//    FaceCurv.insert(FaceCurv.end(),FaceCurvMirr.begin(),FaceCurvMirr.end());
-
-//    UpdateCrossPositionFromMesh(VertPos,Connectivity,VertCurv,FaceCurv);
-
-//    ComputeNormals(VertPos,Connectivity,FaceNormals,VertNormals);
-
-//    MakeDirectionNormalCoherent(VertNormals,VertCurv);
-//    MakeDirectionNormalCoherent(FaceNormals,FaceCurv);
-
-//    Geo::getFFAdjacency(Connectivity,NextF,NextE);
-//    GetFaceSingularities(FaceCurv,VertPos,Connectivity,NextF,NextE,SingIndex,SingValue);
-//    UpdateColor();
-
-//    int NumNode=TGraph.NumNodes();
-//    //reinit graph
-//    InitGraph();
-
-//    //copy the old selected path
-//    std::vector<std::vector<int> > NewSelectedPaths=PathSampl.SelectedPaths;
-//    //copy add the new
-//    for (size_t i=0;i<PathSampl.SelectedPaths.size();i++)
-//    {
-//        NewSelectedPaths.push_back(PathSampl.SelectedPaths[i]);
-//        for (size_t j=0;j<NewSelectedPaths.back().size();j++)
-//            NewSelectedPaths.back()[j]+=NumNode;
-
-//        //Geo::PathFunctions<ScalarType>::ReversePath(TGraph,NewSelectedPaths.back());
-//    }
-//    PathSampl.SelectedPaths=NewSelectedPaths;
-//    return;
-
-//    //save position and direction
-//    std::vector<std::vector<Geo::Point3<ScalarType> > > SeqNodePos;
-//    std::vector<std::vector<Geo::Point3<ScalarType> > > SeqNodeDir;
-//    for (size_t i=0;i<NewSelectedPaths.size();i++)
-//    {
-//        SeqNodePos.resize(SeqNodePos.size()+1);
-//        SeqNodeDir.resize(SeqNodeDir.size()+1);
-
-//        for (size_t j=0;j<NewSelectedPaths[i].size();j++)
-//        {
-//            int IndexN=NewSelectedPaths[i][j];
-//            int IndexV=Field::CrossFieldGraph::ElemOfNode(IndexN);
-//            Geo::Point3<ScalarType> Pos=VertPos[IndexV];
-//            SeqNodePos.back().push_back(Pos);
-//            int IndexDir=Field::CrossFieldGraph::DirOfNode(IndexN);
-//            Geo::Point3<ScalarType> Dir=VertCurv[IndexV].D[IndexDir];
-//            SeqNodeDir.back().push_back(Dir);
-//        }
-//    }
-
-
-//    //create search structure for vert
-//    std::vector<Geo::Point3<ScalarType > > MirroredPos=VertPos;
-//    std::vector<std::vector<int> >  MirroredConnectivity=Connectivity;
-//    std::vector<Field::CrossF<ScalarType> > MirroredVertCurv=VertCurv;
-//    std::vector<Field::CrossF<ScalarType> > MirroredFaceCurv=FaceCurv;
-
-//    Geo::PointSpatialIndex<ScalarType> PIndex;
-//    PIndex.Init(MirroredPos);
-//    Geo::TriangleSpatialIndex<ScalarType> TriIndex;
-//    TriIndex.Init(MirroredPos,MirroredConnectivity);
-
-//    //save splitted pos
-//    std::vector<std::vector<Geo::Point3<ScalarType> > > SplittedSeqPos;
-//    SplittedSeqPos.resize(SplittedSeqV.size());
-//    for (size_t i=0;i<SplittedSeqV.size();i++)
-//        for (size_t j=0;j<SplittedSeqV[i].size();j++)
-//        {
-//            int IndexV=SplittedSeqV[i][j];
-//            Geo::Point3<ScalarType> Pos=VertPos[IndexV];
-//            SplittedSeqPos[i].push_back(Pos);
-//        }
-
-//    //THEN REMOVE DUPLICATED VERTX
-//    RemoveDuplicatedVert(VertPos,Connectivity);
-
-//    std::map<Geo::Point3<ScalarType> ,int> PosIdx;
-//    for (size_t i=0;i<VertPos.size();i++)
-//        PosIdx[VertPos[i]]=i;
-
-//    //retriece splitted pos
-//    SplittedSeqV.clear();
-//    SplittedSeqV.resize(SplittedSeqPos.size());
-//    for (size_t i=0;i<SplittedSeqPos.size();i++)
-//        for (size_t j=0;j<SplittedSeqPos[i].size();j++)
-//        {
-//            Geo::Point3<ScalarType> Pos=SplittedSeqPos[i][j];
-//            assert(PosIdx.count(Pos)>0);
-//            int IndexV=PosIdx[Pos];
-//            SplittedSeqV[i].push_back(IndexV);
-//        }
-
-//    //reassign field
-//    VertCurv.clear();
-//    FaceCurv.clear();
-//    for (size_t i=0;i<VertPos.size();i++)
-//    {
-//        int closestIdx=-1;
-//        bool found=PIndex.GridClosest(MirroredPos,VertPos[i],MeshBox.Diag()*0.01,closestIdx);
-
-//        assert(found);
-//        assert(closestIdx>=0);
-//        assert(closestIdx<(int)MirroredPos.size());
-//        assert(closestIdx<(int)MirroredVertCurv.size());
-//        VertCurv.push_back(MirroredVertCurv[closestIdx]);
-//    }
-
-//    for (size_t i=0;i<Connectivity.size();i++)
-//    {
-//        Geo::Point3<ScalarType> Bary(0,0,0);
-//        Bary+=VertPos[Connectivity[i][0]];
-//        Bary+=VertPos[Connectivity[i][1]];
-//        Bary+=VertPos[Connectivity[i][2]];
-//        Bary/=3;
-
-//        int closestIdx=-1;
-//        Geo::Point3<ScalarType>  closest_p;
-//        bool found=TriIndex.GridClosest(MirroredPos,MirroredConnectivity,
-//                                        Bary,MeshBox.Diag(),closestIdx,
-//                                        closest_p);
-
-//        assert(found);
-//        assert(closestIdx>=0);
-//        assert(closestIdx<(int)MirroredConnectivity.size());
-//        assert(closestIdx<(int)MirroredFaceCurv.size());
-//        FaceCurv.push_back(MirroredFaceCurv[closestIdx]);
-//    }
-//    UpdateCrossPositionFromMesh(VertPos,Connectivity,VertCurv,FaceCurv);
-//    ComputeNormals(VertPos,Connectivity,FaceNormals,VertNormals);
-
-//    //reassign paths
-//    InitGraph();
-
-//    //    std::vector<std::vector<Geo::Point3<ScalarType> > > SeqNodePos;
-//    //    std::vector<std::vector<int> > SeqNodeDir;
-
-
-//    NewSelectedPaths.clear();
-//    for (size_t i=0;i<SeqNodePos.size();i++)
-//    {
-//        NewSelectedPaths.resize(NewSelectedPaths.size()+1);
-//        for (size_t j=0;j<SeqNodePos[i].size();j++)
-//        {
-//            Geo::Point3<ScalarType> Pos=SeqNodePos[i][j];
-//            assert(PosIdx.count(Pos)>0);
-//            int VertIdx=PosIdx[Pos];
-//            Geo::Point3<ScalarType> TargetD=SeqNodeDir[i][j];
-//            int DirIdx=VertCurv[VertIdx].BestDirectionI(TargetD);
-//            //int DirIdx=SeqNodeDir[i][j];
-//            int NodeIdx=Field::CrossFieldGraph::NodeOfElemDir(VertIdx,DirIdx);
-//            NewSelectedPaths.back().push_back(NodeIdx);
-//        }
-//    }
-
-//    std::cout<<"There are "<<SplittedSeqV.size()<<" split seq"<<std::endl;
-//    for (size_t i=0;i<SplittedSeqV.size();i++)
-//    {
-//        std::vector<int> MidSeq;
-//        bool found=Geo::PathFunctions<ScalarType>::ReconstructPathFromElem(TGraph,SplittedSeqV[i],MidSeq);
-//        if (!found)
-//            std::cout<<"ERROR not found middle sequence"<<std::endl;
-//        assert(found);
-//        if (found)
-//            NewSelectedPaths.push_back(MidSeq);
-//    }
-
-//    PathSampl.SelectedPaths=NewSelectedPaths;
-//    //PathSampl.MergeCollinearPath();
-
-//    UpdateColorsAfterPathChange();
-
-//    SolvedVertPos=VertPos;
-//    SolvedFaces=Connectivity;
-//    NextFSolved=NextF;
-//    NextESolved=NextE;
-//    FaceNormalsSolved=FaceNormals;
-//    VertNormalsSolved=VertNormals;
-//    SolvedFacesColor=std::vector<Geo::Point3<ScalarType > >(SolvedFaces.size(),Geo::Point3<ScalarType >(0.8,0.8,0.8));
-//    UpdateColor();
-
-//    PatchM.Reset();
-//    PatchM.Init();
-//    std::vector<int> UpdPatches;
-//    PatchM.Update(UpdPatches);
-
-//}
 
 void ReassembleMesh()
 {
@@ -812,16 +622,16 @@ void ReassembleMesh()
             assert(VertIdx!=-1);
             Geo::Point3<ScalarType> TargetD=SeqNodeDir[i][j];
 
-//            int BestD=-1;
-//            ScalarType bestDot=-1;
-//            for (size_t d=0;d<4;d++)
-//            {
-//                Geo::Point3<ScalarType> TestD=VertCurv[VertIdx].GetDirection(d);
-//                ScalarType testDot=Geo::Dot(TargetD,TestD);
-//                if (testDot<bestDot)continue;
-//                BestD=d;
-//                bestDot=testDot;
-//            }
+            //            int BestD=-1;
+            //            ScalarType bestDot=-1;
+            //            for (size_t d=0;d<4;d++)
+            //            {
+            //                Geo::Point3<ScalarType> TestD=VertCurv[VertIdx].GetDirection(d);
+            //                ScalarType testDot=Geo::Dot(TargetD,TestD);
+            //                if (testDot<bestDot)continue;
+            //                BestD=d;
+            //                bestDot=testDot;
+            //            }
             int DirIdx=VertCurv[VertIdx].BestDirectionI(TargetD);
             int NodeIdx=Field::CrossFieldGraph::NodeOfElemDir(VertIdx,DirIdx);
             NewSelectedPaths.back().push_back(NodeIdx);
@@ -884,9 +694,6 @@ bool UpdateConditions()
 
     return has_changed;
 }
-
-
-
 
 void InitConditions()
 {
@@ -1084,7 +891,11 @@ static void cursor_position_callback(GLFWwindow* window, double xpos, double ypo
     xpos*=xscale;
     ypos*=yscale;
     ypos=(display_h)-ypos;
-    trackball.MouseMove((int)xpos,(int)ypos);
+
+    if (!ShowUV)
+        trackball.MouseMove((int)xpos,(int)ypos);
+    else
+        trackballUV.MouseMove((int)xpos,(int)ypos);
 }
 
 void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
@@ -1103,10 +914,31 @@ void mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
     ypos=(display_h)-ypos;
 
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
-        trackball.MouseDown((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
-
+    {
+        if (!ShowUV)
+            trackball.MouseDown((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
+        else
+        {
+            trackballUV.ButtonDown(UI::OrbitBall::KEY_CTRL);
+            trackballUV.MouseDown((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
+        }
+    }
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE)
-        trackball.MouseUp((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
+    {
+        if (!ShowUV)
+            trackball.MouseUp((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
+        else
+        {
+            trackballUV.ButtonUp(UI::OrbitBall::KEY_CTRL);
+            trackballUV.MouseUp((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
+        }
+    }
+
+//    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
+//        trackball.MouseDown((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
+
+//    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE)
+//        trackball.MouseUp((int)xpos,(int)ypos,UI::OrbitBall::BUTTON_LEFT);
 
 }
 
@@ -1114,7 +946,11 @@ void scroll_callback(GLFWwindow* window, double xoffset, double yoffset)
 {
     (void)window;
     (void)xoffset;
-    trackball.MouseWheel(yoffset);
+    //trackball.MouseWheel(yoffset);
+    if (!ShowUV)
+        trackball.MouseWheel(yoffset);
+    else
+        trackballUV.MouseWheel(yoffset);
 }
 
 void key_callback(GLFWwindow* window, int key, int scancode, int action, int mods)
@@ -1184,6 +1020,10 @@ void SetRenderBar()
 
     ImGui::Separator();
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW MESH");
+
+    ImGui::Checkbox("RestShape", &ShowUV);
+    if (!HasUVMapping)ShowUV=false;
+
     ImGui::Checkbox("Draw Mesh", &showMesh);
     ImGui::Checkbox("Draw Symm Plane", &ShowSymmPlane);
 
@@ -1353,6 +1193,52 @@ bool has_screenshot=false;
 Geo::Point3<ScalarType> AxisScrShot(0,0,1);
 ScalarType AngleScrShot=0;
 //ScalarType currA=0;
+
+void GLDrawMeshUV()
+{
+    int display_w, display_h;
+    glfwGetFramebufferSize(window, &display_w, &display_h);
+    glViewport(0, 0, display_w, display_h);
+    glClearColor(clear_color.x * clear_color.w, clear_color.y * clear_color.w, clear_color.z * clear_color.w, clear_color.w);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+
+    glEnable(GL_NORMALIZE);
+    glEnable(GL_COLOR_MATERIAL);
+    glEnable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+
+    gluPerspective(40, (GLdouble)display_w/(GLdouble)display_h, 0.1, 100);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+
+    gluLookAt(0,0,3.5f,   0,0,0,   0,1,0);
+
+    trackballUV.GetView();
+    trackballUV.Apply();
+
+    GLDraw::glScale(3/TriMeshBoxUV.Diag());
+    GLDraw::glTranslate(-TriMeshBoxUV.Center());
+
+    if (showDevelopable)
+    {
+        GLDraw::GLDrawBorders<ScalarType>(UVSolvedMesh,SolvedFaces,NextFSolved,(ScalarType)10);
+        GLDraw::DrawUVMesh<ScalarType>(UVSolvedMesh,SolvedFaces,true,true,GLDraw::TRTriangle);
+    }
+    if (showRefinedDevelopable)
+    {
+        GLDraw::GLDrawBorders<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,NextFRefinedSolved,(ScalarType)10);
+        GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,true,true,GLDraw::TRTriangle);
+    }
+
+}
+
 void GLDrawMesh()
 {
     int display_w, display_h;
@@ -1560,7 +1446,10 @@ void SaveScreenShots()
         for (int curr_int=0;curr_int<intervals;curr_int++)
         {
             AngleScrShot=curr_int*angleInt;
-            GLDrawMesh();
+            if (!ShowUV)
+                GLDrawMesh();
+            else
+                GLDrawMeshUV();
             //            std::string CurrP=ProjectName;
             //            CurrP=CurrP+CurrentTimeStr+"_"+std::to_string(axis)+"_"+std::to_string(curr_int)+".png";
             std::string CurrP=folderProjectName+"/"+MeshName+std::to_string(axis)+"_"+std::to_string(curr_int)+".png";
@@ -1677,7 +1566,10 @@ void BatchProcess()
     }
     ReupdateDevelopFromScratch();
 
-    std::cout<<"7 - Updating Colors"<<std::endl;
+    std::cout<<"7 - Parametrizing"<<std::endl;
+    ParametrizeSolved();
+
+    std::cout<<"8 - Updating Colors"<<std::endl;
     UpdateColorsAfterPathChange();
 
     showDevelopable=true;
@@ -1715,10 +1607,10 @@ void SetDecomposeBar()
     {
         BatchProcess();
     }
-//    if (ImGui::Button("remove Symm"))
-//    {
-//        RemoveSymmetryLineIfPossible();
-//    }
+    //    if (ImGui::Button("remove Symm"))
+    //    {
+    //        RemoveSymmetryLineIfPossible();
+    //    }
 
     ImGui::SameLine();
     ImGui::Checkbox("Use Symmetry", &Symmetrize);
@@ -1886,6 +1778,11 @@ void SetDecomposeBar()
         ReupdateDevelopFromScratch();
     }
 
+    if (ImGui::Button("FINALIZE PATCH UV"))
+    {
+        ParametrizeSolved();
+    }
+
     ImGui::End();
 }
 
@@ -1903,6 +1800,11 @@ void SaveDevelopable()
     std::string devMeshFilename=folderProjectName+"/"+MeshName;
     devMeshFilename.append("_developable.obj");
     WriteOBJ(devMeshFilename.c_str(),SolvedVertPos,SolvedFaces);
+
+    std::string devMeshFilenameRefined=folderProjectName+"/"+MeshName;
+    devMeshFilename.append("_developable_ref.obj");
+    WriteOBJ(devMeshFilename.c_str(),DevCond.DData.RefinedSolvedPos3D,
+             DevCond.DData.RefinedFaces);
 }
 
 void SavePatches()
@@ -1921,6 +1823,32 @@ void SaveField()
     WriteField(FinalFieldFilename.c_str(),VertCurv,FaceCurv);
 }
 
+void SaveSVG()
+{
+
+    std::string subMeshFilename=folderProjectName+"/"+MeshName;
+    subMeshFilename.append("_layout.svg");
+    SvgExporter<ScalarType>::SVGParameters Param;
+    Param.out_file=subMeshFilename;
+
+    std::vector<std::vector<ScalarType> > VertPos3D,VertPos2D;
+    VertPos3D.resize(SolvedVertPos.size());
+    VertPos2D.resize(SolvedVertPos.size());
+    for (size_t i=0;i<SolvedVertPos.size();i++)
+    {
+      VertPos3D[i].push_back(SolvedVertPos[i].X);
+      VertPos3D[i].push_back(SolvedVertPos[i].Y);
+      VertPos3D[i].push_back(SolvedVertPos[i].Z);
+
+      VertPos2D[i].push_back(UVSolvedMesh[i].X);
+      VertPos2D[i].push_back(UVSolvedMesh[i].Y);
+      //VertPos2D[i].push_back(SolvedVertPos[i].Z);
+    }
+
+    //std::vector<Geo::Point3<ScalarType> > MergedPos3D=VertPos3D;
+    SvgExporter<ScalarType>::ExportPolyline(VertPos3D,VertPos2D,SolvedFaces,SolvedFaces,Param);
+}
+
 void SaveMesh()
 {
     //std::string FinalMFilename=ProjectName;
@@ -1936,6 +1864,7 @@ void SaveAll()
     SaveField();
     SaveMesh();
     SaveDevelopable();
+    SaveSVG();
 }
 
 void SetExportBar()
@@ -1956,6 +1885,10 @@ void SetExportBar()
         CreateOutputFolder();
         SaveSetup();
         SaveAll();
+    }
+    if (ImGui::Button("Save SVG"))
+    {
+        SaveSVG();
     }
     ImGui::End();
 }
@@ -2057,6 +1990,9 @@ int main(int argc, char *argv[])
     trackball.center=Geo::Point3<float>(0, 0, 0);
     trackball.radius= 1;
 
+    trackballUV.center=Geo::Point3<float>(0, 0, 0);
+    trackballUV.radius= 1;
+
     glewInit();
     // Main loop
     while (!glfwWindowShouldClose(window))
@@ -2083,7 +2019,10 @@ int main(int argc, char *argv[])
 
         ImGui::Render();
 
-        GLDrawMesh();
+        if (!ShowUV)
+            GLDrawMesh();
+        else
+            GLDrawMeshUV();
 
         // If you are using this code with non-legacy OpenGL header/contexts (which you should not, prefer using imgui_impl_opengl3.cpp!!),
         // you may need to backup/reset/restore other state, e.g. for current shader using the commented lines below.

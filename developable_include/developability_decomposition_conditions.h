@@ -374,11 +374,11 @@ public:
         if (writeDebug)
             std::cout<<"mapping developability constraints"<<std::endl;
 
-        if (make_border_consistent)
-        {
-            DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(DData.RefinedTargetPos3D,DData.RefinedFaces);
-            DData.RefinedSolvedPos3D=DData.RefinedTargetPos3D;
-        }
+//        if (make_border_consistent)
+//        {
+//            DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(DData.RefinedTargetPos3D,DData.RefinedFaces);
+//            DData.RefinedSolvedPos3D=DData.RefinedTargetPos3D;
+//        }
 
         //then map the developabilty constraints
         std::set<std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > > DevelConstrPos;

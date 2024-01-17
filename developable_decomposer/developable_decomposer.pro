@@ -9,7 +9,8 @@ IMGUI_DIR  = "/Users/134750/Desktop/imgui/"
 GLEWPATH   = "/Users/134750/Desktop/code/lib/glew"
 IGLLIB    = ../../TracingFieldLib/external_lib/libigl/include/
 EIGENPATH  = "../../TracingFieldLib/external_lib/eigen-3.4.0/"
-DIRECTIONALPATH = ../../TracingFieldLib/external_lib/Directional/include/
+DIRECTIONALPATH = "../../TracingFieldLib/external_lib/Directional/include/"
+CLIPPERPATH = ./external/Clipper/
 
 INCLUDEPATH += $$IMGUI_DIR
 INCLUDEPATH += $$TRACEFIELD_DIR
@@ -21,12 +22,13 @@ INCLUDEPATH += $$EIGENPATH
 INCLUDEPATH += $$IGLLIB
 INCLUDEPATH += $$DIRECTIONALPATH
 INCLUDEPATH += $$BROWS_DIR
+INCLUDEPATH += $$CLIPPERPATH
 
 SOURCES = main.cpp
 SOURCES += $$IMGUI_DIR/imgui.cpp $$IMGUI_DIR/imgui_demo.cpp $$IMGUI_DIR/imgui_draw.cpp $$IMGUI_DIR/imgui_tables.cpp $$IMGUI_DIR/imgui_widgets.cpp
 SOURCES += $$IMGUI_DIR/backends/imgui_impl_glfw.cpp $$IMGUI_DIR/backends/imgui_impl_opengl2.cpp
 SOURCES += $$GLEWPATH/src/glew.c
-
+SOURCES += &&CLIPPERPATH/clipper.cpp
 HEADERS += ../developable_include/developable_contraints.h
 HEADERS += ../developable_include/developable_approximation.h
 HEADERS += ../developable_include/developable_statistics.h

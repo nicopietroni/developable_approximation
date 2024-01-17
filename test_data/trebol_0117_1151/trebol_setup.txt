@@ -1,0 +1,3 @@
+field smoothness:100
+dynamic smooth:1
+developability:0.025
