@@ -53,6 +53,17 @@ class DevelopableStatistics
     }
 
 public:
+	// Default constructor
+	// DevelopableStatistics() :
+	// TargetVertPos(/* initialize with default values */),
+	// SolvedVertPos(/* initialize with default values */),
+	// SolvedVertUV(/* initialize with default values */),
+	// ConnectivityMesh(/* initialize with default values */),
+	// MaxTHRJacDist(4),
+	// MaxTHRAreaDist(0.05),
+	// MaxTHREdgeDist(0.05),
+	// MaxTHRAngleDist(0.05),
+	// MaxTHRDistanceErr(0.05)
 
 //    void InitUVFaceTargetDirtortion(typename Geo::UVDistortion<ScalarType>::DistType DType)
 //    {
