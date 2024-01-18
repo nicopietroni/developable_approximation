@@ -82,3 +82,4 @@ developable_solver/build/test.obj
 developable_solver/Old/main.cpp
 developable_solver/Old/developable_approximation.h
 developable_solver/Old/CMakeLists.txt
+developable_decomposer/CMakeLists.txt
