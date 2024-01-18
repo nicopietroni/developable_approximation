@@ -8,13 +8,24 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
 endif()
 
-set(IMGUI_DIR "../extern/imgui/" CACHE INTERNAL "")
-set(GLEWPATH "../extern/glew-2.1.0/" CACHE INTERNAL "")
-set(TRACEFIELD_DIR = "../extern/TracingFieldLib/include" CACHE INTERNAL "")
-set(EIGENPATH  = "../extern/TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
-set(DIRECTIONALPATH  = "../extern/TracingFieldLib/external_lib/Directional/include/" CACHE INTERNAL "")
-set(IGLLIB  = "../extern/TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
-set(BROWS_DIR  = "../extern/TracingFieldLib/external_lib/FileBrowser/" CACHE INTERNAL "")
+#set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Ofast")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Ofast")
+#set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -march=native")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=native")
+#set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -finline-functions -finline-limit=1000")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -finline-functions -finline-limit=1000")
+#set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -flto")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -flto")
+#set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fprofile-generate")
+#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fprofile-generate")
+
+
+set(IMGUI_DIR "/Users/134750/Desktop/imgui/" CACHE INTERNAL "")
+set(GLEWPATH "/Users/134750/Desktop/code/lib/glew" CACHE INTERNAL "")
+set(TRACEFIELD_DIR = "../../TracingFieldLib/include" CACHE INTERNAL "")
+set(EIGENPATH  = "../../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
+set(DIRECTIONALPATH  = "../../TracingFieldLib/external_lib/Directional/include/" CACHE INTERNAL "")
+set(IGLLIB  = "../../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
 
 include_directories(${TRACEFIELD_DIR})
 include_directories(${IMGUI_DIR})
@@ -25,7 +36,7 @@ include_directories(${EIGENPATH})
 include_directories(${DIRECTIONALPATH})
 include_directories(${IGLLIB})
 include_directories(${BROWS_DIR})
-
+include_directories(${CLIPPERPATH})
 
 add_executable(${PROJECT_NAME} main.cpp
                ${IMGUI_DIR}/imgui.cpp
@@ -35,7 +46,6 @@ add_executable(${PROJECT_NAME} main.cpp
                ${IMGUI_DIR}/imgui_widgets.cpp
                ${IMGUI_DIR}/backends/imgui_impl_glfw.cpp
                ${IMGUI_DIR}/backends/imgui_impl_opengl2.cpp
-               ../extern/TracingFieldLib/external_lib/FileBrowser/ImGuiFileBrowser.cpp
                ${GLEWPATH}/src/glew.c)
 
 
