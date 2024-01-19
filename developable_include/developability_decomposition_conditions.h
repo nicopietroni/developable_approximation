@@ -51,6 +51,7 @@ public:
 
     std::vector<Geo::Point3<ScalarType> > &SolvedPos3D;
     std::vector<std::vector<int> > &Faces;
+    std::vector<Field::CrossF<ScalarType> > &VertCurv;
 
     ScalarType MaxErr;
     ScalarType RefDevStep;
@@ -58,7 +59,12 @@ public:
     //ScalarType Percentile;
     bool writeDebug;
     bool final_smooth;
+    bool final_reproject;
     bool make_border_consistent;
+    bool bilaplacian;
+    ScalarType final_smooth_BorderSmooth;
+    ScalarType final_smooth_BendingWeight;
+    ScalarType final_smoot_AnchorPointsWeight;
 
     //int MaxSides;
 
@@ -242,9 +248,13 @@ public:
         DData.PerPatchRefinedFaces[IndexPatch]=PatchM.PData.SubPatchFaces[IndexPatch];
 
         //MUST BE INITIALIZED IF USED
-        std::vector<Field::CrossF<ScalarType> > PatchFaceCurvUV;
+        std::vector<Field::CrossF<ScalarType> > PatchVertCurvUV;
+        for (size_t i=0;i<PatchM.PData.SubPatchVertToOriginal[IndexPatch].size();i++)
+        {
+            int IndexV=PatchM.PData.SubPatchVertToOriginal[IndexPatch][i];
+            PatchVertCurvUV.push_back(VertCurv[IndexV]);
+        }
 
-        //check single boundary
         assert(PatchM.PData.PatchCorners[IndexPatch].size()==1);
         std::vector<int> CurrPatchCorners=PatchM.PData.PatchCorners[IndexPatch][0];
 
@@ -261,17 +271,29 @@ public:
         DevelopablePatch<ScalarType>::RefinePatch(DData.PerPatchRefinedPos3D[IndexPatch],
                                                   DData.PerPatchRefinedUVs[IndexPatch],
                                                   DData.PerPatchRefinedFaces[IndexPatch],
-                                                  PatchFaceCurvUV,
+                                                  PatchVertCurvUV,
                                                   CurrPatchCorners,
                                                   RefDevStep,
                                                   DData.PerPatchDevelopabilityEdges[IndexPatch],
                                                   DData.PerPatchBendingConstr[IndexPatch]);
     }
 
+    void GetAnchorPos(const Geo::PatchManaging<ScalarType> &PatchM,
+                        std::vector<Geo::Point3<ScalarType> > &AnchorPos)
+    {
+        PatchM.GetAllSidePos(AnchorPos);
+    }
+
     void GetFixedPos(const Geo::PatchManaging<ScalarType> &PatchM,
                      std::vector<Geo::Point3<ScalarType> > &ToFixPos)
     {
+        //std::vector<Geo::Point3<ScalarType> > CornerPos;
         PatchM.GetAllCornerPos(ToFixPos);
+        /*std::vector<Geo::Point3<ScalarType> > SidePos;
+        PatchM.GetAllSidePos(SidePos);
+        ToFixPos=CornerPos;
+        ToFixPos.insert(ToFixPos.end(),SidePos.begin(),SidePos.end());*/
+
         //        std::vector<Geo::Point3<ScalarType >> CornerPos;
         //        PatchM.GetAllCornerPos(CornerPos);
         //        std::set<Geo::Point3<ScalarType> > CornerSet(CornerPos.begin(),CornerPos.end());
@@ -461,14 +483,19 @@ public:
         std::vector<Geo::Point3<ScalarType> > ToFixPos;
         GetFixedPos(PatchM,ToFixPos);
 
+        std::vector<Geo::Point3<ScalarType> > AnchorPos;
+        GetAnchorPos(PatchM,AnchorPos);
+
         ScalarType OldBorderSM=DevApprox.WeightBorderSmooth;
         ScalarType OldBendingWeight=DevApprox.BendingWeight;
         if (final_smooth)
         {
-            DevApprox.WeightBorderSmooth=1;
-            DevApprox.BendingWeight=4;
+            DevApprox.WeightBorderSmooth=final_smooth_BorderSmooth;//0.5;
+            DevApprox.BendingWeight=final_smooth_BendingWeight;//2;
+            DevApprox.WeightSideAnchor=final_smoot_AnchorPointsWeight;
+            DevApprox.Bilaplacian=bilaplacian;
         }
-        DevApprox.Init(ToFixPos);
+        DevApprox.Init(ToFixPos,AnchorPos);
         DevApprox.Solve();
 
         if (final_smooth)
@@ -476,8 +503,10 @@ public:
             DevApprox.BendingWeight=OldBendingWeight;
             DevApprox.WeightBorderSmooth=OldBorderSM;
             std::cout<<"Smoothing all"<<std::endl;
-            DevApprox.FinalSmooth();
+            if (final_reproject)
+                DevApprox.FinalReproject();
         }
+
         if (writeDebug)
             std::cout<<"remapping back"<<std::endl;
 
@@ -643,9 +672,11 @@ public:
     }
 
     DevelopabilityCondition(std::vector<Geo::Point3<ScalarType> > &_SolvedPos3D,
+                            std::vector<Field::CrossF<ScalarType> > &_VertCurv,
                             std::vector<std::vector<int> > &_Faces):
-        SolvedPos3D(_SolvedPos3D),
-        Faces(_Faces)
+                            SolvedPos3D(_SolvedPos3D),
+                            Faces(_Faces),
+                            VertCurv(_VertCurv)
     {
         MaxErr=-1;
         RefDevStep=-1;
@@ -654,6 +685,11 @@ public:
         writeDebug=false;
         final_smooth=false;
         make_border_consistent=false;
+        final_smooth_BorderSmooth=2;
+        final_smooth_BendingWeight=4.0;
+        final_smoot_AnchorPointsWeight=0.5;
+        bilaplacian=true;
+        final_reproject=true;
         //MaxSides=5;
         //finalFlatten=false;
     }

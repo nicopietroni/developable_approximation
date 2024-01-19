@@ -839,6 +839,7 @@ void Optimize()
 {
 
 
+    std::cout<<"Making Consistent"<<std::endl;
 
     DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(RefinedTargetVertPos,RefinedConnectivityTriMesh);
     RefinedSolvedVertPos=RefinedTargetVertPos;
@@ -847,7 +848,10 @@ void Optimize()
     std::cout<<"Initializing Constraints"<<std::endl;
     DevApprox.WeightBorderSmooth=1;
 
-    DevApprox.Init(FixedPos);
+//    std::vector<Geo::Point3<ScalarType> > AnchorPos;
+//    GetAnchorPos(PatchM,AnchorPos);
+    std::vector<Geo::Point3<ScalarType> > AnchorPos;
+    DevApprox.Init(FixedPos,AnchorPos);
 
     std::cout<<"solving"<<std::endl;
     DevApprox.Solve();
@@ -878,7 +882,7 @@ void Optimize()
 
 void FinalSmooth()
 {
-    DevApprox.FinalSmooth();
+    DevApprox.FinalReproject();
     TrasferDeformationFromRefined();
 
     std::cout<<"updating norma"<<std::endl;

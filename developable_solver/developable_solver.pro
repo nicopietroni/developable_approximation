@@ -38,5 +38,7 @@ HEADERS += $$TRACEFIELD_DIR/solve/least_squares_lin_constraint_solver.h
 
 HEADERS += CMakeLists.txt
 
+#set(GUROBI_PATH  = "/Library/gurobi951/macos_universal2/" CACHE INTERNAL "")
+
 LIBS += -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
 LIBS += -L/opt/homebrew/lib -lglfw

@@ -191,7 +191,7 @@ Geo::SingleSingularityCondition<ScalarType> SingleSingCond;
 Geo::MathchSingularityCondition<ScalarType> MatchSingCond;
 
 Geo::NumSidesCondition<ScalarType> SideCond;
-DevelopabilityCondition<ScalarType> DevCond(SolvedVertPos,SolvedFaces);
+DevelopabilityCondition<ScalarType> DevCond(SolvedVertPos,VertCurv,SolvedFaces);
 
 bool Do_remove=true;
 
@@ -241,7 +241,7 @@ void ParametrizeSolved()
     std::cout<<"Parametrizing Original"<<std::endl;
     Geo::UVMultiPatchParam<ScalarType>::Arap(SolvedVertPos,SolvedFaces,UVSolvedMesh,true);
     std::cout<<"Parametrizing refined"<<std::endl;
-    Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true);
+    Geo::UVMultiPatchParam<ScalarType>::Arap(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true);
     TriMeshBoxUV.Init(UVSolvedMesh);
     HasUVMapping=true;
 }
@@ -1092,6 +1092,9 @@ void SmoothGlobal()
     Field::CrossF<ScalarType>::getMinMaxQ(FaceCurv,minQCrossVert,maxQCrossVert);
     GetFaceSingularities(FaceCurv,VertPos,Connectivity,NextF,NextE,SingIndex,SingValue);
 
+    std::cout<<"Min Q:"<<minQCrossVert<<std::endl;
+    std::cout<<"Max Q:"<<maxQCrossVert<<std::endl;
+
 }
 
 // Interface values
@@ -1678,25 +1681,26 @@ void SetDecomposeBar()
     ImGui::InputFloat("Max Dev Error", &MaxDevErrf);
     MaxDevErr=(ScalarType)MaxDevErrf;
 
-    float ruling_spacef=(float)ruling_space;
-    //ImGui::SameLine();
-    ImGui::SetNextItemWidth(100);
-    ImGui::InputFloat("Ruling Space", &ruling_spacef);
-    ruling_space=(ScalarType)ruling_spacef;
+//    ImGui::InputFloat("Max Dev Error", &MaxDevErrf);
+//    MaxDevErr=(ScalarType)MaxDevErrf;
 
-    float ruling_space_remf=(float)ruling_remove;
-    //ImGui::SameLine();
-    ImGui::SetNextItemWidth(100);
-    ImGui::InputFloat("Ruling Space Remove", &ruling_space_remf);
-    ruling_remove=(ScalarType)ruling_space_remf;
+//    float ruling_spacef=(float)ruling_space;
+//    //ImGui::SameLine();
+//    ImGui::SetNextItemWidth(100);
+//    ImGui::InputFloat("Ruling Space", &ruling_spacef);
+//    ruling_space=(ScalarType)ruling_spacef;
 
-    float ruling_remove_splitf=(float)ruling_remove_split;
-    //ImGui::SameLine();
-    ImGui::SetNextItemWidth(100);
-    ImGui::InputFloat("Ruling Space Split", &ruling_remove_splitf);
-    ruling_remove_split=(ScalarType)ruling_remove_splitf;
+//    float ruling_space_remf=(float)ruling_remove;
+//    //ImGui::SameLine();
+//    ImGui::SetNextItemWidth(100);
+//    ImGui::InputFloat("Ruling Space Remove", &ruling_space_remf);
+//    ruling_remove=(ScalarType)ruling_space_remf;
 
-
+//    float ruling_remove_splitf=(float)ruling_remove_split;
+//    //ImGui::SameLine();
+//    ImGui::SetNextItemWidth(100);
+//    ImGui::InputFloat("Ruling Space Split", &ruling_remove_splitf);
+//    ruling_remove_split=(ScalarType)ruling_remove_splitf;
 
     bool needUpdate=UpdateConditions();
     if (needUpdate)
@@ -1705,9 +1709,32 @@ void SetDecomposeBar()
     ImGui::SetNextItemWidth(100);
     ImGui::InputInt("Samples",&PathSampl.NumSamples);
 
-    ImGui::Checkbox("Dynamic Smooth", &PDeco.dynamic_smooth);
+    float smoothBord=DevCond.final_smooth_BorderSmooth;
+    ImGui::SetNextItemWidth(50);
+    ImGui::InputFloat("Smooth Bord",&smoothBord);
+    DevCond.final_smooth_BorderSmooth=(ScalarType)smoothBord;
+    ImGui::SameLine();
+
+    float smoothBend=DevCond.final_smooth_BendingWeight;
+    ImGui::SetNextItemWidth(50);
+    ImGui::InputFloat("Smooth Bend",&smoothBend);
+    DevCond.final_smooth_BendingWeight=(ScalarType)smoothBend;
+
+
+    float anchorW=DevCond.final_smoot_AnchorPointsWeight;
+    ImGui::SetNextItemWidth(50);
+    ImGui::InputFloat("Anchor Weight",&anchorW);
+    DevCond.final_smoot_AnchorPointsWeight=(ScalarType)anchorW;
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(50);
+    ImGui::Checkbox("Bilaplacian", &DevCond.bilaplacian);
+    ImGui::SameLine();
+    ImGui::Checkbox("Reproject", &DevCond.final_reproject);
+
+    //ImGui::Checkbox("Dynamic Smooth", &PDeco.dynamic_smooth);
     ImGui::Checkbox("Final Split Path", &PDeco.split_removal);
-    ImGui::Checkbox("Final Remove", &Do_remove);
+    //ImGui::Checkbox("Final Remove", &Do_remove);
 
     ImGui::Separator();
 

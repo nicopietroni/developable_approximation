@@ -38,7 +38,8 @@ public:
     ScalarType WeightSeamConstr;
     ScalarType WeightFixedConstr;
     ScalarType WeightBorderSmooth;
-
+    ScalarType WeightSideAnchor;
+    bool Bilaplacian;
 
 private:
 
@@ -121,9 +122,12 @@ private:
         }
     }
 
-    void AddProximityConstraints(const std::vector<Geo::Point3<ScalarType> > &FixedPos)
+    void AddProximityConstraints(const std::vector<Geo::Point3<ScalarType> > &FixedPos,
+                                 const std::vector<Geo::Point3<ScalarType> > &AnchorPos)
     {
         std::set<Geo::Point3<ScalarType> > FixedPosSet(FixedPos.begin(),FixedPos.end());
+        std::set<Geo::Point3<ScalarType> > AnchorPosSet(AnchorPos.begin(),AnchorPos.end());
+
         for (size_t i=0;i<TargetVertPos.size();i++)
         {
             if (FixedPosSet.count(TargetVertPos[i])>0)
@@ -139,7 +143,19 @@ private:
                 }
                 continue;
             }
-
+            if ((AnchorPosSet.count(TargetVertPos[i])>0)&&(WeightSideAnchor>0))
+            {
+                for (size_t j=0;j<3;j++)
+                {
+                    Geo::LinearConstraint<ScalarType> Constr;
+                    Constr.RHSide=TargetVertPos[i].V(j);
+                    Constr.Weight=WeightSideAnchor;
+                    Geo::VarTerm<ScalarType> Var(i,j,1);
+                    Constr.LHSide.push_back(Var);
+                    LinConstr.push_back(Constr);
+                }
+                continue;
+            }
             if (!HasDevelopConstr[i])continue;
             for (size_t j=0;j<3;j++)
             {
@@ -246,36 +262,153 @@ private:
         }
     }
 
-    void AddBoundarySmoothConstr()//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos)
+    //    void AddBoundarySmoothConstr()//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos)
+    //    {
+    //        if (WeightBorderSmooth==0)return;
+    //        std::vector<std::pair<int,int> > BorderE;
+    //        Geo::getBorderEdges(ConnectivityMesh,BorderE);
+
+    //        for (size_t i=0;i<BorderE.size();i++)
+    //        {
+    //            int IndexV0=BorderE[i].first;
+    //            int IndexV1=BorderE[i].second;
+    //            for (size_t c=0;c<3;c++)
+    //            {
+    //                Geo::LinearConstraint<ScalarType> Constr;
+    //                Constr.Weight=WeightBorderSmooth;
+    //                Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0,c,1));
+    //                Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1,c,-1));
+    //                Constr.RHSide=0;
+    //                LinConstr.push_back(Constr);
+    //            }
+    //        }
+    //    }
+
+    void AddBoundarySmoothConstr(const std::vector<Geo::Point3<ScalarType>> &FixedPos)
     {
-        if (WeightBorderSmooth==0)return;
-        std::vector<std::pair<int,int> > BorderE;
-        Geo::getBorderEdges(ConnectivityMesh,BorderE);
-
-        //std::set<Geo::Point3<ScalarType> > BoundaryPosSet(BoundaryPos.begin(),BoundaryPos.end());
-
-        for (size_t i=0;i<BorderE.size();i++)
+        if (Bilaplacian)
         {
-            int IndexV0=BorderE[i].first;
-            int IndexV1=BorderE[i].second;
-            //            Geo::Point3<ScalarType> P0=TargetVertPos[IndexV0];
-            //            Geo::Point3<ScalarType> P1=TargetVertPos[IndexV1];
-            //            if (BoundaryPosSet.count(P0)>0)continue;
-            //            if (BoundaryPosSet.count(P1)>0)continue;
-            for (size_t c=0;c<3;c++)
+            std::set<Geo::Point3<ScalarType> > FixedPosSet(FixedPos.begin(),FixedPos.end());
+            std::vector<std::vector<int > > BorderVIdx;
+            getBorderSequncesVert(ConnectivityMesh,BorderVIdx);
+            int numAdd=0;
+            for (size_t i=0;i<BorderVIdx.size();i++)
+                for (size_t j=0;j<BorderVIdx[i].size();j++)
+                {
+                    int SizeB=BorderVIdx[i].size();
+                    int Ind0=(j+(SizeB-2))%SizeB;
+                    int Ind1=(j+(SizeB-1))%SizeB;
+                    int Ind2=j;
+                    int Ind3=(j+1)%SizeB;
+                    int Ind4=(j+2)%SizeB;
+
+                    int VInd0=BorderVIdx[i][Ind0];
+                    int VInd1=BorderVIdx[i][Ind1];
+                    int VInd2=BorderVIdx[i][Ind2];
+                    int VInd3=BorderVIdx[i][Ind3];
+                    int VInd4=BorderVIdx[i][Ind4];
+
+                    //Geo::Point3<ScalarType> Pos0=TargetVertPos[VInd1];
+                    Geo::Point3<ScalarType> Pos1=TargetVertPos[VInd2];
+                    //Geo::Point3<ScalarType> Pos2=TargetVertPos[VInd3];
+                    //if (FixedPosSet.count(Pos0)>0)continue;
+                    if (FixedPosSet.count(Pos1)>0)continue;
+                    //if (FixedPosSet.count(Pos2)>0)continue;
+
+                    for (size_t c=0;c<3;c++)
+                    {
+                        Geo::LinearConstraint<ScalarType> Constr;
+                        Constr.Weight=WeightBorderSmooth;
+
+                        ScalarType TotW=0;
+                        Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd0,c,0.1));
+                        Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd1,c,0.4));
+                        Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd2,c,-1));
+                        Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd3,c,0.4));
+                        Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd4,c,0.1));
+                        Constr.RHSide=0;
+                        LinConstr.push_back(Constr);
+                        numAdd++;
+                    }
+                }
+        }
+        else
+        {
+            std::vector<std::pair<int,int> > BorderE;
+            Geo::getBorderEdges(ConnectivityMesh,BorderE);
+
+            for (size_t i=0;i<BorderE.size();i++)
             {
-                Geo::LinearConstraint<ScalarType> Constr;
-                Constr.Weight=WeightBorderSmooth;
-                Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0,c,1));
-                Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1,c,-1));
-                Constr.RHSide=0;
-                LinConstr.push_back(Constr);
-                //std::cout<<"ADDDED"<<std::endl;
+                int IndexV0=BorderE[i].first;
+                int IndexV1=BorderE[i].second;
+                for (size_t c=0;c<3;c++)
+                {
+                    Geo::LinearConstraint<ScalarType> Constr;
+                    Constr.Weight=WeightBorderSmooth;
+                    Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0,c,1));
+                    Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1,c,-1));
+                    Constr.RHSide=0;
+                    LinConstr.push_back(Constr);
+                }
             }
         }
+        //std::cout<<"**** Added Border Smooth"<<numAdd<<std::endl;
     }
 
-    void AddBendingConstr()//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos)
+    //    void AddBoundarySmoothConstr()//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos)
+    //    {
+    //        if (WeightBorderSmooth==0)return;
+    //        //        std::vector<std::pair<int,int> > BorderE;
+    //        //        Geo::getBorderEdges(ConnectivityMesh,BorderE);
+    //        std::vector<bool> IsB;
+    //        Geo::getBorderVert(ConnectivityMesh,IsB);
+    //        std::vector<std::vector<int> > Kernel;
+    //        Geo::FindVertexStar(ConnectivityMesh,Kernel,0);
+    //        //std::set<Geo::Point3<ScalarType> > BoundaryPosSet(BoundaryPos.begin(),BoundaryPos.end());
+
+    //        //        for (size_t i=0;i<BorderE.size();i++)
+    //        //        {
+    //        //            int IndexV0=BorderE[i].first;
+    //        //            int IndexV1=BorderE[i].second;
+    //        //            //            Geo::Point3<ScalarType> P0=TargetVertPos[IndexV0];
+    //        //            //            Geo::Point3<ScalarType> P1=TargetVertPos[IndexV1];
+    //        //            //            if (BoundaryPosSet.count(P0)>0)continue;
+    //        //            //            if (BoundaryPosSet.count(P1)>0)continue;
+    //        //            for (size_t c=0;c<3;c++)
+    //        //            {
+    //        //                Geo::LinearConstraint<ScalarType> Constr;
+    //        //                Constr.Weight=WeightBorderSmooth;
+    //        //                Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0,c,1));
+    //        //                Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1,c,-1));
+    //        //                Constr.RHSide=0;
+    //        //                LinConstr.push_back(Constr);
+    //        //                //std::cout<<"ADDDED"<<std::endl;
+    //        //            }
+    //        //        }
+    //        for (size_t i=0;i<Kernel.size();i++)
+    //        {
+    //            int IndexV0=i;
+    //            for (size_t j=0;j<Kernel[i].size();j++)
+    //            {
+    //                int IndexV1=Kernel[i][j];
+    //                if (IndexV0==IndexV1)continue;
+    //                if (IsB[IndexV0]&&IsB[IndexV1])
+    //                    for (size_t c=0;c<3;c++)
+    //                    {
+    //                        Geo::LinearConstraint<ScalarType> Constr;
+    //                        Constr.Weight=WeightBorderSmooth;
+    //                        Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0,c,1));
+    //                        Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1,c,-1));
+    //                        Constr.RHSide=0;
+    //                        LinConstr.push_back(Constr);
+    //                        //std::cout<<"ADDDED"<<std::endl;
+    //                    }
+    //            }
+    //        }
+
+    //    }
+
+    void AddBendingConstr()//bool weight_by_anisotropy)//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos)
     {
         for (size_t i=0;i<BendingConstr.size();i++)
         {
@@ -297,7 +430,7 @@ private:
             for (size_t c=0;c<3;c++)
             {
                 Geo::LinearConstraint<ScalarType> Constr;
-                Constr.Weight=BendingWeight;
+                Constr.Weight=BendingWeight*BendingConstr[i].Weight;
                 Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0E1,c,-l1));
                 Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1E1,c,-(1-l1)));
 
@@ -353,7 +486,8 @@ public:
     }
 
     void Init(//const std::vector<Geo::Point3<ScalarType> > &BoundaryPos,
-              const std::vector<Geo::Point3<ScalarType> > &ToFixPos)
+              const std::vector<Geo::Point3<ScalarType> > &ToFixPos,
+              const std::vector<Geo::Point3<ScalarType> > &AnchorPos)
     {
         InitHasDevelopConstr();
         LinConstr.clear();
@@ -362,7 +496,7 @@ public:
             AddDevelopConstraints();
 
         if (PoximityWeight>0)
-            AddProximityConstraints(ToFixPos);
+            AddProximityConstraints(ToFixPos,AnchorPos);
 
         if (WeightSeamConstr>0)
             AddSeamConstraints();
@@ -371,7 +505,7 @@ public:
             AddLaplacianConstraints();
 
         if (WeightBorderSmooth>0)
-            AddBoundarySmoothConstr();//BoundaryPos);
+            AddBoundarySmoothConstr(ToFixPos);//BoundaryPos);
 
         if (BendingWeight>0)
             AddBendingConstr();
@@ -532,84 +666,84 @@ public:
         }
     }
 
-//    void FinalSmooth(int IteNum=100,ScalarType Damp=0.5)
-//    {
+    //    void FinalSmooth(int IteNum=100,ScalarType Damp=0.5)
+    //    {
 
-//        std::set<std::pair<int,int> > DevelESet(DevelopEdges.begin(),DevelopEdges.end());
+    //        std::set<std::pair<int,int> > DevelESet(DevelopEdges.begin(),DevelopEdges.end());
 
-//        std::vector<Geo::Point3<ScalarType> > OrigPos=SolvedVertPos;
+    //        std::vector<Geo::Point3<ScalarType> > OrigPos=SolvedVertPos;
 
-//        for (size_t curr_ite=0;curr_ite<IteNum;curr_ite++)
-//        {
-//            //std::vector<Geo::Point3<ScalarType> > NewPos=SolvedVertPos;
-//            std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
-//            Geo::ComputeNormals(SolvedVertPos,ConnectivityMesh,FaceNormals,VertNormals);
+    //        for (size_t curr_ite=0;curr_ite<IteNum;curr_ite++)
+    //        {
+    //            //std::vector<Geo::Point3<ScalarType> > NewPos=SolvedVertPos;
+    //            std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
+    //            Geo::ComputeNormals(SolvedVertPos,ConnectivityMesh,FaceNormals,VertNormals);
 
-//            std::vector<std::vector<int> > NextF,NextE;
-//            Geo::getFFAdjacency(ConnectivityMesh, NextF,NextE);
-//            std::vector<Geo::Point3<ScalarType> > TargetPos(SolvedVertPos.size(),Geo::Point3<ScalarType>(0,0,0));
-//            std::vector<int > TargetNum(SolvedVertPos.size(),0);
+    //            std::vector<std::vector<int> > NextF,NextE;
+    //            Geo::getFFAdjacency(ConnectivityMesh, NextF,NextE);
+    //            std::vector<Geo::Point3<ScalarType> > TargetPos(SolvedVertPos.size(),Geo::Point3<ScalarType>(0,0,0));
+    //            std::vector<int > TargetNum(SolvedVertPos.size(),0);
 
-////            std::vector<Geo::Point3<ScalarType> > BaryF(SolvedVertPos.size(),
-////                                                        Geo::Point3<ScalarType>(0,0,0));
+    ////            std::vector<Geo::Point3<ScalarType> > BaryF(SolvedVertPos.size(),
+    ////                                                        Geo::Point3<ScalarType>(0,0,0));
 
-////            for (size_t i=0;i<ConnectivityMesh.size();i++)
-////            {
-////                for (size_t j=0;j<ConnectivityMesh[i].size();j++)
-////                {
-////                    int VertIdx=ConnectivityMesh[i][j];
-////                    BaryF[i]+=SolvedVertPos[VertIdx];
-////                }
-////                BaryF[i]/=ConnectivityMesh[i].size();
-////            }
+    ////            for (size_t i=0;i<ConnectivityMesh.size();i++)
+    ////            {
+    ////                for (size_t j=0;j<ConnectivityMesh[i].size();j++)
+    ////                {
+    ////                    int VertIdx=ConnectivityMesh[i][j];
+    ////                    BaryF[i]+=SolvedVertPos[VertIdx];
+    ////                }
+    ////                BaryF[i]/=ConnectivityMesh[i].size();
+    ////            }
 
-//            for (size_t i=0;i<ConnectivityMesh.size();i++)
-//            {
-//                Geo::Point3<ScalarType> N0=FaceNormals[i];
-//                for (size_t j=0;j<ConnectivityMesh[i].size();j++)
-//                {
-//                    int IndexV0=ConnectivityMesh[i][j];
-//                    int IndexV1=ConnectivityMesh[i][(j+1)%ConnectivityMesh[i].size()];
-//                    std::pair<int,int> Key(std::min(IndexV0,IndexV1),std::max(IndexV0,IndexV1));
-//                    if (DevelESet.count(Key)>0)continue;
-//                    if (NextF[i][j]==-1)continue;
-//                    int NextFIdx=NextF[i][j];
-//                    Geo::Point3<ScalarType> N1=FaceNormals[NextFIdx];
-//                    std::vector<Geo::Point3<ScalarType> > NewFacePos;
-//                    RotatedFacePos(N0,N1,i,NewFacePos);
+    //            for (size_t i=0;i<ConnectivityMesh.size();i++)
+    //            {
+    //                Geo::Point3<ScalarType> N0=FaceNormals[i];
+    //                for (size_t j=0;j<ConnectivityMesh[i].size();j++)
+    //                {
+    //                    int IndexV0=ConnectivityMesh[i][j];
+    //                    int IndexV1=ConnectivityMesh[i][(j+1)%ConnectivityMesh[i].size()];
+    //                    std::pair<int,int> Key(std::min(IndexV0,IndexV1),std::max(IndexV0,IndexV1));
+    //                    if (DevelESet.count(Key)>0)continue;
+    //                    if (NextF[i][j]==-1)continue;
+    //                    int NextFIdx=NextF[i][j];
+    //                    Geo::Point3<ScalarType> N1=FaceNormals[NextFIdx];
+    //                    std::vector<Geo::Point3<ScalarType> > NewFacePos;
+    //                    RotatedFacePos(N0,N1,i,NewFacePos);
 
-//                    for (size_t k=0;k<NewFacePos.size();k++)
-//                    {
-//                        int VertIdx=ConnectivityMesh[i][k];
-//                        TargetPos[VertIdx]+=NewFacePos[k];
-//                        TargetNum[VertIdx]++;
-//                    }
-//                }
-//            }
+    //                    for (size_t k=0;k<NewFacePos.size();k++)
+    //                    {
+    //                        int VertIdx=ConnectivityMesh[i][k];
+    //                        TargetPos[VertIdx]+=NewFacePos[k];
+    //                        TargetNum[VertIdx]++;
+    //                    }
+    //                }
+    //            }
 
-//            for (size_t i=0;i<TargetPos.size();i++)
-//            {
-//                if (HasDevelopConstr[i])continue;
-//                if (TargetNum[i]==0)continue;
+    //            for (size_t i=0;i<TargetPos.size();i++)
+    //            {
+    //                if (HasDevelopConstr[i])continue;
+    //                if (TargetNum[i]==0)continue;
 
-//                TargetPos[i]=TargetPos[i]/TargetNum[i];
-//                SolvedVertPos[i]=SolvedVertPos[i]*Damp+TargetPos[i]*(1-Damp);
-//            }
-//        }
-////        std::vector<bool> IsB;
-////        Geo::getBorderVert(ConnectivityMesh,IsB);
-////        std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
-////        Geo::ComputeNormals(SolvedVertPos,ConnectivityMesh,FaceNormals,VertNormals);
-////        for (size_t i=0;i<OrigPos.size();i++)
-////        {
-////            if (IsB[i])continue;
-////            Geo::Plane3<ScalarType> Pl;
-////            Pl.Init(SolvedVertPos[i],VertNormals[i]);
-////            SolvedVertPos[i]=Pl.Project(OrigPos[i]);;
-////        }
-//    }
+    //                TargetPos[i]=TargetPos[i]/TargetNum[i];
+    //                SolvedVertPos[i]=SolvedVertPos[i]*Damp+TargetPos[i]*(1-Damp);
+    //            }
+    //        }
+    ////        std::vector<bool> IsB;
+    ////        Geo::getBorderVert(ConnectivityMesh,IsB);
+    ////        std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
+    ////        Geo::ComputeNormals(SolvedVertPos,ConnectivityMesh,FaceNormals,VertNormals);
+    ////        for (size_t i=0;i<OrigPos.size();i++)
+    ////        {
+    ////            if (IsB[i])continue;
+    ////            Geo::Plane3<ScalarType> Pl;
+    ////            Pl.Init(SolvedVertPos[i],VertNormals[i]);
+    ////            SolvedVertPos[i]=Pl.Project(OrigPos[i]);;
+    ////        }
+    //    }
 
-    void FinalSmooth(int IteNum=100,ScalarType Damp=0.5)
+    void FinalReproject(int IteNum=100,ScalarType Damp=0.5)
     {
 
         std::vector<std::vector<int> > Kernel;
@@ -643,17 +777,17 @@ public:
                 SolvedVertPos[i]=SolvedVertPos[i]*Damp+TargetPos[i]*(1-Damp);
             }
         }
-//        std::vector<bool> IsB;
-//        Geo::getBorderVert(ConnectivityMesh,IsB);
-//        std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
-//        Geo::ComputeNormals(SolvedVertPos,ConnectivityMesh,FaceNormals,VertNormals);
-//        for (size_t i=0;i<OrigPos.size();i++)
-//        {
-//            if (IsB[i])continue;
-//            Geo::Plane3<ScalarType> Pl;
-//            Pl.Init(SolvedVertPos[i],VertNormals[i]);
-//            SolvedVertPos[i]=Pl.Project(OrigPos[i]);;
-//        }
+        //        std::vector<bool> IsB;
+        //        Geo::getBorderVert(ConnectivityMesh,IsB);
+        //        std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
+        //        Geo::ComputeNormals(SolvedVertPos,ConnectivityMesh,FaceNormals,VertNormals);
+        //        for (size_t i=0;i<OrigPos.size();i++)
+        //        {
+        //            if (IsB[i])continue;
+        //            Geo::Plane3<ScalarType> Pl;
+        //            Pl.Init(SolvedVertPos[i],VertNormals[i]);
+        //            SolvedVertPos[i]=Pl.Project(OrigPos[i]);;
+        //        }
     }
 
     DevelopableApproximation(std::vector<Geo::Point3<ScalarType > > &_TargetVertPos,
@@ -667,10 +801,12 @@ public:
         DevelopEdges(_DevelopEdges),
         BendingConstr(_BendingConstr)
     {
+        Bilaplacian=true;
         BendingWeight=0;//4;
         LaplacianWeight=0.1;//0.001;
         PoximityWeight=0.1;//0.001;
         WeightBorderSmooth=0;//0.001;
+        WeightSideAnchor=0;
         DevelWeight=1000000;
         WeightSeamConstr=100;
         WeightFixedConstr=10;
