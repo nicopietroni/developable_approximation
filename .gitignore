@@ -93,3 +93,5 @@ developable_decomposer/CMakeLists.txt
 developable_decomposer/default_16796776996040761797_0.profraw
 developable_decomposer/default_4498906831778453957_0.profraw
 developable_decomposer/default_4498965216492239301_0.profraw
+*.svg
+*.png
