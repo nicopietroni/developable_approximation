@@ -27,7 +27,7 @@ set(EIGENPATH  = "../../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNA
 set(DIRECTIONALPATH  = "../../TracingFieldLib/external_lib/Directional/include/" CACHE INTERNAL "")
 set(IGLLIB  = "../../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
 set(CLIPPERPATH  = "./external/Clipper/" CACHE INTERNAL "")
-set(GUROBI_OPT ON)
+#set(GUROBI_OPT ON)
 
 if(GUROBI_OPT)
 set(GUROBI_PATH  = "/Library/gurobi951/macos_universal2/" CACHE INTERNAL "")

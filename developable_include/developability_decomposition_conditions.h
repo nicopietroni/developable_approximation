@@ -52,6 +52,7 @@ public:
     std::vector<Geo::Point3<ScalarType> > &SolvedPos3D;
     std::vector<std::vector<int> > &Faces;
     std::vector<Field::CrossF<ScalarType> > &VertCurv;
+    std::vector<Field::CrossF<ScalarType> > &FaceCurv;
 
     ScalarType MaxErr;
     ScalarType RefDevStep;
@@ -62,6 +63,9 @@ public:
     bool final_reproject;
     bool make_border_consistent;
     bool bilaplacian;
+    bool AdaptiveBend;
+    bool saveDbg=false;
+
     ScalarType final_smooth_BorderSmooth;
     ScalarType final_smooth_BendingWeight;
     ScalarType final_smoot_AnchorPointsWeight;
@@ -207,6 +211,11 @@ public:
         DData.PerPatchHasParam[IndexPatch]=Geo::UVParam<ScalarType>::LeastSquaresConformal(PatchM.PData.SubPatchVertPos[IndexPatch],
                                                                                            PatchM.PData.SubPatchFaces[IndexPatch],
                                                                                            UVPatch);
+        if (saveDbg)
+        {
+            std::string testUV="UV_"+std::to_string(IndexPatch)+".obj";
+            WriteOBJ(testUV,UVPatch,PatchM.PData.SubPatchFaces[IndexPatch]);
+        }
 
         ScalarType dist=Geo::UVDistortion<ScalarType>::ComputeAvgDistortion(PatchM.PData.SubPatchVertPos[IndexPatch],
                                                                             UVPatch,
@@ -248,11 +257,17 @@ public:
         DData.PerPatchRefinedFaces[IndexPatch]=PatchM.PData.SubPatchFaces[IndexPatch];
 
         //MUST BE INITIALIZED IF USED
-        std::vector<Field::CrossF<ScalarType> > PatchVertCurvUV;
-        for (size_t i=0;i<PatchM.PData.SubPatchVertToOriginal[IndexPatch].size();i++)
+//        std::vector<Field::CrossF<ScalarType> > PatchVertCurvUV;
+//        for (size_t i=0;i<PatchM.PData.SubPatchVertToOriginal[IndexPatch].size();i++)
+//        {
+//            int IndexV=PatchM.PData.SubPatchVertToOriginal[IndexPatch][i];
+//            PatchVertCurvUV.push_back(VertCurv[IndexV]);
+//        }
+        std::vector<Field::CrossF<ScalarType> > PatchFaceCurvUV;
+        for (size_t i=0;i<PatchM.PData.SubPatchFacesToOriginal[IndexPatch].size();i++)
         {
-            int IndexV=PatchM.PData.SubPatchVertToOriginal[IndexPatch][i];
-            PatchVertCurvUV.push_back(VertCurv[IndexV]);
+            int IndexF=PatchM.PData.SubPatchFacesToOriginal[IndexPatch][i];
+            PatchFaceCurvUV.push_back(FaceCurv[IndexF]);
         }
 
         assert(PatchM.PData.PatchCorners[IndexPatch].size()==1);
@@ -271,7 +286,7 @@ public:
         DevelopablePatch<ScalarType>::RefinePatch(DData.PerPatchRefinedPos3D[IndexPatch],
                                                   DData.PerPatchRefinedUVs[IndexPatch],
                                                   DData.PerPatchRefinedFaces[IndexPatch],
-                                                  PatchVertCurvUV,
+                                                  PatchFaceCurvUV,
                                                   CurrPatchCorners,
                                                   RefDevStep,
                                                   DData.PerPatchDevelopabilityEdges[IndexPatch],
@@ -488,12 +503,15 @@ public:
 
         ScalarType OldBorderSM=DevApprox.WeightBorderSmooth;
         ScalarType OldBendingWeight=DevApprox.BendingWeight;
+        bool OldAdaptiveBend=DevApprox.AdaptiveBend;
+
         if (final_smooth)
         {
             DevApprox.WeightBorderSmooth=final_smooth_BorderSmooth;//0.5;
             DevApprox.BendingWeight=final_smooth_BendingWeight;//2;
             DevApprox.WeightSideAnchor=final_smoot_AnchorPointsWeight;
             DevApprox.Bilaplacian=bilaplacian;
+            DevApprox.AdaptiveBend=AdaptiveBend;
         }
         DevApprox.Init(ToFixPos,AnchorPos);
         DevApprox.Solve();
@@ -502,6 +520,8 @@ public:
         {
             DevApprox.BendingWeight=OldBendingWeight;
             DevApprox.WeightBorderSmooth=OldBorderSM;
+            DevApprox.AdaptiveBend=OldAdaptiveBend;
+
             std::cout<<"Smoothing all"<<std::endl;
             if (final_reproject)
                 DevApprox.FinalReproject();
@@ -578,11 +598,13 @@ public:
         SolvedPos3D.clear();
         Faces.clear();
 
+        //saveDbg=true;
         for (size_t i=0;i<PatchM.NumPatches();i++)
         {
             if (PatchM.isEmpty(i))continue;
             UpdatePatchData(PatchM,i);
         }
+        //saveDbg=false;
     }
 
 
@@ -673,10 +695,12 @@ public:
 
     DevelopabilityCondition(std::vector<Geo::Point3<ScalarType> > &_SolvedPos3D,
                             std::vector<Field::CrossF<ScalarType> > &_VertCurv,
-                            std::vector<std::vector<int> > &_Faces):
+                            std::vector<std::vector<int> > &_Faces,
+                            std::vector<Field::CrossF<ScalarType> > &_FaceCurv):
                             SolvedPos3D(_SolvedPos3D),
                             Faces(_Faces),
-                            VertCurv(_VertCurv)
+                            VertCurv(_VertCurv),
+                            FaceCurv(_FaceCurv)
     {
         MaxErr=-1;
         RefDevStep=-1;
@@ -690,6 +714,8 @@ public:
         final_smoot_AnchorPointsWeight=0.5;
         bilaplacian=true;
         final_reproject=true;
+        AdaptiveBend=true;
+        saveDbg=false;
         //MaxSides=5;
         //finalFlatten=false;
     }

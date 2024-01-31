@@ -122,9 +122,25 @@ class DevelopablePatch
         std::vector<bool> Selected(CandidateSeg.size(),false);
         std::vector<bool> Discarded(CandidateSeg.size(),false);
         std::vector<Geo::Segment2<ScalarType> > TestSeg;
-        //        TestSeg.push_back(Seg0);
-        //        TestSeg.push_back(Seg1);
+        std::vector<Geo::Segment2<ScalarType> > TestSeg0;
+        TestSeg0.push_back(Seg0);
+        TestSeg0.push_back(Seg1);
 
+        //find the first one
+        ScalarType maxDist0=0;
+        int bestIdx0=-1;
+        for (int i=0;i<(int)CandidateSeg.size();i++)
+        {
+            ScalarType CurrD=MaxSegDist(CandidateSeg[i],TestSeg0);
+            if (CurrD<maxDist0)continue;
+            bestIdx0=i;
+            maxDist0=CurrD;
+        }
+        assert(bestIdx0>=0);
+        Selected[bestIdx0]=true;
+        TestSeg.push_back(CandidateSeg[bestIdx0]);
+
+        //find the first one
         bool has_added=false;
         do{
             //get the next to add
@@ -357,6 +373,8 @@ class DevelopablePatch
         int C1=CornersIDX[(IndexSide+1)%NumSides];
         Geo::Point2<ScalarType> P0=VertPosUV[C0];
         Geo::Point2<ScalarType> P1=VertPosUV[C1];
+//        if (P1<P0)
+//            std::swap(P0,P1);
         Geo::Segment2<ScalarType> SideSeg(P0,P1);
         return SideSeg;
     }
@@ -372,7 +390,8 @@ class DevelopablePatch
         int C1=CornersIDX[(IndexCorn+1)%NumSides];
         Geo::Point2<ScalarType> P0=VertPosUV[C0];
         Geo::Point2<ScalarType> P1=VertPosUV[C1];
-
+//        if (P1<P0)
+//            std::swap(P0,P1);
         //move on the vertex
         //        Geo::Point2<ScalarType> Dir=P0-P1;
         //        ScalarType L=Dir.Norm();
@@ -534,6 +553,40 @@ public:
         SplitSegBoundary(VertPosUV,Faces,BorderSeg,SegIndex2D,TriIndex2D,SegmentsGroups);
     }
 
+    static void SampleParallelAtDir(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+                                      const std::vector<std::vector<int> > &Faces,
+                                      const ScalarType StepSize,
+                                    Geo::Point2<ScalarType> Dir,
+                                      const std::vector<Geo::Segment2<ScalarType> > &BorderSeg,
+                                      const Geo::SegmentSpatialIndex2D<ScalarType> &SegIndex2D,
+                                      const Geo::TriangleSpatialIndex2D<ScalarType> &TriIndex2D,
+                                      std::vector<Geo::Segment2<ScalarType> > &SegmentsGroups)
+    {
+        Geo::Point2<ScalarType> DirTrace=Dir;
+        Geo::Point2<ScalarType> DirMov=Geo::Orthogonal(DirTrace);
+        DirMov.Normalize();
+        DirTrace.Normalize();
+
+        Geo::Box2<ScalarType> UVBox;
+        UVBox.Init(VertPosUV);
+        Geo::Point2<ScalarType> Center=UVBox.Center();
+        ScalarType LenghtMax=UVBox.Diag()/2;
+        Geo::Point2<ScalarType> StartP=Center-DirMov*LenghtMax;
+        int StepNum=ceil((LenghtMax*2)/StepSize);
+
+        SegmentsGroups.clear();
+        for (int s=0;s<StepNum;s++)
+        {
+            Geo::Point2<ScalarType> P0=StartP-DirTrace*LenghtMax;
+            Geo::Point2<ScalarType> P1=StartP+DirTrace*LenghtMax;
+            Geo::Segment2<ScalarType> Seg(P0,P1);
+            SegmentsGroups.push_back(Seg);
+            StartP+=(DirMov*(2*StepSize));
+        }
+
+        SplitSegBoundary(VertPosUV,Faces,BorderSeg,SegIndex2D,TriIndex2D,SegmentsGroups);
+    }
+
     static void SampleSegGroupsNoCorners(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
                                          const std::vector<std::vector<int> > &Faces,
                                          const ScalarType StepSize,
@@ -558,11 +611,50 @@ public:
         }
     }
 
+//    static void SampleSegGroupsTwoCorners(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+//                                          const std::vector<std::vector<int> > &Faces,
+//                                          const std::vector<int> &CornersIDX,
+//                                          const ScalarType StepSize,
+//                                          const Geo::TriangleSpatialIndex2D<ScalarType> &TriIndex2D,
+//                                          std::vector<std::vector<Geo::Segment2<ScalarType> > > &SegmentsGroups)
+//    {
+//        assert(CornersIDX.size()==2);
+//        int IndexV0=CornersIDX[0];
+//        int IndexV1=CornersIDX[1];
+
+//        Geo::Point2<ScalarType> P0=VertPosUV[IndexV0];
+//        Geo::Point2<ScalarType> P1=VertPosUV[IndexV1];
+//        Geo::Point2<ScalarType> Dir=P1-P0;
+
+//        Dir.Normalize();
+//        Geo::Point2<ScalarType> RefDir(1,0);
+//        if (Geo::Dot(Dir,RefDir)<0)
+//            RefDir=-RefDir;
+
+//        ScalarType Angle0=Geo::AngleRad(RefDir,Dir);
+//        ScalarType Angle1=Angle0+M_PI/2;
+
+//        //Initialize the border search structure
+//        std::vector<Geo::Segment2<ScalarType> > BorderSeg;
+//        Geo::SegmentSpatialIndex2D<ScalarType> SegIndex2D;
+//        InitBorderSearch(VertPosUV,Faces,BorderSeg,SegIndex2D);
+
+//        SegmentsGroups.resize(2);
+//        SampleParallelAtAngle(VertPosUV,Faces,StepSize,Angle0,
+//                              BorderSeg,SegIndex2D,TriIndex2D,
+//                              SegmentsGroups[0]);
+
+//        SampleParallelAtAngle(VertPosUV,Faces,StepSize,Angle1,
+//                              BorderSeg,SegIndex2D,TriIndex2D,
+//                              SegmentsGroups[1]);
+//    }
+
     static void SampleSegGroupsTwoCorners(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
                                           const std::vector<std::vector<int> > &Faces,
                                           const std::vector<int> &CornersIDX,
                                           const ScalarType StepSize,
                                           const Geo::TriangleSpatialIndex2D<ScalarType> &TriIndex2D,
+                                          std::vector<std::vector<Geo::Segment2<ScalarType> > > &SegmentsSide,
                                           std::vector<std::vector<Geo::Segment2<ScalarType> > > &SegmentsGroups)
     {
         assert(CornersIDX.size()==2);
@@ -571,29 +663,29 @@ public:
 
         Geo::Point2<ScalarType> P0=VertPosUV[IndexV0];
         Geo::Point2<ScalarType> P1=VertPosUV[IndexV1];
-        Geo::Point2<ScalarType> Dir=P1-P0;
+        Geo::Point2<ScalarType> Dir0=P1-P0;
 
-        Dir.Normalize();
-        Geo::Point2<ScalarType> RefDir(1,0);
-        if (Geo::Dot(Dir,RefDir)<0)
-            Dir=-Dir;
-
-        ScalarType Angle0=Geo::AngleRad(RefDir,Dir);
-        ScalarType Angle1=Angle0+M_PI/2;
+        Dir0.Normalize();
+        Geo::Point2<ScalarType> Dir1=Geo::Orthogonal(Dir0);
 
         //Initialize the border search structure
         std::vector<Geo::Segment2<ScalarType> > BorderSeg;
         Geo::SegmentSpatialIndex2D<ScalarType> SegIndex2D;
         InitBorderSearch(VertPosUV,Faces,BorderSeg,SegIndex2D);
 
+        SegmentsSide.clear();
+        SegmentsSide.resize(2);
+        SegmentsSide[0].push_back(Geo::Segment2<ScalarType>(P0,P1));
+        SegmentsSide[1].push_back(Geo::Segment2<ScalarType>(P0,P1));
+
         SegmentsGroups.resize(2);
-        SampleParallelAtAngle(VertPosUV,Faces,StepSize,Angle0,
+        SampleParallelAtDir(VertPosUV,Faces,StepSize,Dir0,
                               BorderSeg,SegIndex2D,TriIndex2D,
                               SegmentsGroups[0]);
 
-        SampleParallelAtAngle(VertPosUV,Faces,StepSize,Angle1,
-                              BorderSeg,SegIndex2D,TriIndex2D,
-                              SegmentsGroups[1]);
+        SampleParallelAtDir(VertPosUV,Faces,StepSize,Dir1,
+                            BorderSeg,SegIndex2D,TriIndex2D,
+                            SegmentsGroups[1]);
     }
 
     //    static void SampleSegmentGenPos(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
@@ -660,7 +752,7 @@ public:
                 int L=CornersIDX.size();
                 int Diff=std::min(Diff0,L-Diff0);
                 if (Diff<2)continue;
-                std::pair<int,int> Key(std::min(i,j),std::max(i,j));
+                std::pair<int,int> Key(i,j);//std::min(i,j),std::max(i,j));
                 SideToSideSet.insert(Key);
             }
 
@@ -670,6 +762,7 @@ public:
         //            std::cout<<SideToSide[i].first<<","<<SideToSide[i].second<<std::endl;
 
         //get the combinations of side vert
+        //if (CornersIDX.size()==3)//((CornersIDX.size()%2)==1)
         if ((CornersIDX.size()%2)==1)
         {
             for (int i=0;i<(int)CornersIDX.size();i++)
@@ -786,6 +879,119 @@ public:
         return true;
     }
 
+    static Geo::Point2<ScalarType> Get2DFlatDir(const std::vector<Field::CrossF<ScalarType> > &FaceCurvUV,
+                                                const int FacesIdx)
+    {
+        assert(FacesIdx>=0);
+        assert(FacesIdx<FaceCurvUV.size());
+        Geo::Point3<ScalarType> DirFlat3D=FaceCurvUV[FacesIdx].GetSmallestKDir();
+        Geo::Point2<ScalarType> DirFlat(DirFlat3D.X,DirFlat3D.Y);
+        DirFlat.Normalize();
+        return DirFlat;
+    }
+
+    static void  Get2DBendDir(const std::vector<Field::CrossF<ScalarType> > &FaceCurvUV,
+                              const int FacesIdx,
+                              Geo::Point2<ScalarType> &DirBend,
+                              ScalarType &BendVal)
+    {
+        assert(FacesIdx>=0);
+        assert(FacesIdx<FaceCurvUV.size());
+        Geo::Point3<ScalarType> DirBend3D=FaceCurvUV[FacesIdx].GetBiggestKDir();
+        DirBend= Geo::Point2<ScalarType>(DirBend3D.X,DirBend3D.Y);
+        DirBend.Normalize();
+        BendVal=std::max(fabs(FaceCurvUV[FacesIdx].K[0]),fabs(FaceCurvUV[FacesIdx].K[1]));
+    }
+
+    static ScalarType GetPriorityField(const std::vector<Field::CrossF<ScalarType> > &FaceCurvUV,
+                                       const Geo::Point2<ScalarType> &DirSample,
+                                       const int FacesIdx)
+    {
+        Geo::Point2<ScalarType> DirBend;
+        ScalarType BendVal=0;
+        Get2DBendDir(FaceCurvUV,FacesIdx,DirBend,BendVal);
+        ScalarType MisAlignVal=1-fabs(Geo::Dot(DirBend,DirSample));
+        MisAlignVal*=BendVal;
+        return(MisAlignVal);
+    }
+
+    static bool EsteemFieldAlign(const Geo::Segment2<ScalarType> &TestSeg,
+                                 const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+                                 const std::vector<std::vector<int> > &Faces,
+                                 const Geo::TriangleSpatialIndex2D<ScalarType> &Index2D,
+                                 const std::vector<Field::CrossF<ScalarType> > &FaceCurvUV,
+                                 ScalarType &Align,
+                                 int NumSample=LENGHT_SAMPLE,
+                                 bool printDBG=false)
+    {
+
+        std::vector<Geo::Point2<ScalarType> >  SampledPos2D;
+
+        //scale a bit less to be sure to stay inside
+        Geo::Segment2<ScalarType> ScaledSeg=TestSeg;
+        Scale(ScaledSeg,0.99999);
+        Geo::Point3<ScalarType> SampledPos;
+        ScalarType StepSize= Lenght(ScaledSeg)/NumSample;
+        //        if (printDBG)
+        //            std::cout<<"Ssize:"<<StepSize<<std::endl;
+        Geo::Point2<ScalarType> SampleOrig=ScaledSeg.P(0);
+        Geo::Point2<ScalarType> SampleDir=(ScaledSeg.P(1)-ScaledSeg.P(0));
+        SampleDir.Normalize();
+        Align=0;
+        for (int i=0;i<NumSample;i++)
+        {
+            ScalarType DistSample=((ScalarType)i*StepSize);
+            Geo::Point2<ScalarType> SamplePos=SampleOrig+SampleDir*DistSample;
+
+            int FacesIn;
+            Geo::Point3<ScalarType> BaryCoords;
+            bool IsInside=Index2D.FirstTrianglesOverPoint(VertPosUV,Faces,SamplePos,FacesIn,BaryCoords);
+
+            if (IsInside)
+            {
+                ScalarType CurrAlign=GetPriorityField(FaceCurvUV,SampleDir,FacesIn);
+                Align+=CurrAlign;
+            }
+        }
+        return true;
+    }
+
+    static ScalarType FieldAlignPriority(const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+                                         const Geo::TriangleSpatialIndex2D<ScalarType> &TriIndex2D,
+                                         const std::vector<std::vector<int> > &Faces,
+                                         const std::vector<Field::CrossF<ScalarType> > &FaceCurvUV,
+                                         const std::vector<Geo::Segment2<ScalarType> > &SegmentsGroup,
+                                         bool printDBG=false)
+    {
+        ScalarType CurrGroupPrio=0;
+        int num=0;
+        for (size_t j=0;j<SegmentsGroup.size();j++)
+        {
+            ScalarType AlignField=0;
+            Geo::Segment2<ScalarType> CandidateSegUV=SegmentsGroup[j];
+            bool sampled=EsteemFieldAlign(CandidateSegUV,VertPosUV,Faces,
+                                      TriIndex2D,FaceCurvUV,AlignField,
+                                          LENGHT_SAMPLE,printDBG);
+
+            //            if (printDBG)
+            //            {
+            //                std::cout<<"L Strg:"<<LenghtStraight<<std::endl;
+            //                std::cout<<"L Curv:"<<LenghtCurv<<std::endl;
+            //            }
+            if(!sampled)continue;
+            CurrGroupPrio+=AlignField;
+            num++;
+        }
+        std::cout<<"Field Prio:"<<CurrGroupPrio<<std::endl;
+        if (num==0)
+            CurrGroupPrio=100000;
+        else
+            CurrGroupPrio/=num;
+        //priority is inverse of the difference
+        return (CurrGroupPrio);
+        //return (1/CurrGroupDiff);
+    }
+
     enum PriorityType{PT_Lenght,PT_Field};
 
 
@@ -805,7 +1011,7 @@ public:
             std::vector<Geo::Point3<ScalarType> > SampledPos3D;
             bool sampled=EsteemLenght(CandidateSegUV,VertPos3D,VertPosUV,Faces,
                                       TriIndex2D,LenghtCurv,LenghtStraight,
-                                      SampledPos3D,10,printDBG);
+                                      SampledPos3D,LENGHT_SAMPLE,printDBG);
             //            if (printDBG)
             //            {
             //                std::cout<<"L Strg:"<<LenghtStraight<<std::endl;
@@ -817,7 +1023,10 @@ public:
             LenghtCurv=std::max(LenghtCurv,LenghtStraight);
             CurrGroupDiff+=(LenghtCurv-LenghtStraight)/LenghtStraight;
         }
-
+        if (num==0)
+            CurrGroupDiff=100000;
+        else
+            CurrGroupDiff/=num;
         //priority is inverse of the difference
         return (-CurrGroupDiff);
         //return (1/CurrGroupDiff);
@@ -885,7 +1094,7 @@ public:
         if ((CornersIDX.size()==2))
         {
             //std::cout<<"B"<<std::endl;
-            SampleSegGroupsTwoCorners(VertPosUV,Faces,CornersIDX,StepSize,TriIndex2D,SegmentsGroups);
+            SampleSegGroupsTwoCorners(VertPosUV,Faces,CornersIDX,StepSize,TriIndex2D,SegmentsSide,SegmentsGroups);
         }
         if (CornersIDX.size()>2)
         {
@@ -902,6 +1111,7 @@ public:
         {
             if (SegmentsGroups[i].size()==0)continue;
             ScalarType CurrPrio=LengthDifferencePriority(VertPos3D,VertPosUV,TriIndex2D,Faces,SegmentsGroups[i],printDBG);
+            //ScalarType CurrPrio=FieldAlignPriority(VertPosUV,TriIndex2D,Faces,CrossUV,SegmentsGroups[i],printDBG);
             //            if (printDBG)
             //            {std::cout<<"Group:"<<i<<" priority "<<CurrPrio<<std::endl;}
             if (CurrPrio>BestPrio)
@@ -1121,8 +1331,8 @@ public:
                     for (int i = 0; i < CandidateSegs.size(); ++i) {
                         if (selected[i].get(GRB_DoubleAttr_X) > 0.5) {
                             SelectedSeg.push_back(CandidateSegs[i]);
-//                            selectedIndices.push_back(i);
-//                            std::cout << i << " ";
+                            //                            selectedIndices.push_back(i);
+                            //                            std::cout << i << " ";
                         }
                     }
                 } else {

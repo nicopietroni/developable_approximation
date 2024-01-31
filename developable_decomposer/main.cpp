@@ -83,6 +83,8 @@ bool DrawCorners=false;
 bool DrawSelectedPaths=true;
 bool DrawSides=false;
 bool showDevelopable=false;
+bool showCompare=false;
+
 bool showRefinedDevelopable=false;
 bool showDevelopableConstraints=false;
 
@@ -191,7 +193,7 @@ Geo::SingleSingularityCondition<ScalarType> SingleSingCond;
 Geo::MathchSingularityCondition<ScalarType> MatchSingCond;
 
 Geo::NumSidesCondition<ScalarType> SideCond;
-DevelopabilityCondition<ScalarType> DevCond(SolvedVertPos,VertCurv,SolvedFaces);
+DevelopabilityCondition<ScalarType> DevCond(SolvedVertPos,VertCurv,SolvedFaces,FaceCurv);
 
 bool Do_remove=true;
 
@@ -212,6 +214,21 @@ std::vector<Geo::Point2<ScalarType> > UVSolvedMesh;
 std::vector<Geo::Point2<ScalarType>> UVSolvedRefinedMesh;
 
 bool HasUVMapping=false;
+bool EtractSVG=false;
+double elapsed_time=0;
+std::string commandLine;
+
+float SmoothVal=0;
+
+#define COMPARE
+#ifdef COMPARE
+std::string ComparePath("/Users/134750/Desktop/00_GeoProjects/developable_approximation/test_data/06_SelectedComparison/Chair_output.obj");
+std::vector<Geo::Point3<ScalarType > > ComparePos;
+std::vector<std::vector<int> > CompareFaces;
+std::vector<std::vector<int> > NextFCompare,NextECompare;
+std::vector<Geo::Point3<ScalarType> > FaceNormalsCompare;
+std::vector<Geo::Point3<ScalarType> > VertNormalsCompare;
+#endif
 
 void InitSymmetryPlane()
 {
@@ -220,7 +237,7 @@ void InitSymmetryPlane()
     SymmetryPlane.Init(Center,Dir);
 }
 
-void ReupdateDevelopFromScratch();
+void ReupdateDevelopFromScratch(bool reUpdpatch);
 
 void RemoveSymmetryLineIfPossible()
 {
@@ -240,8 +257,12 @@ void ParametrizeSolved()
 {
     std::cout<<"Parametrizing Original"<<std::endl;
     Geo::UVMultiPatchParam<ScalarType>::Arap(SolvedVertPos,SolvedFaces,UVSolvedMesh,true);
+//    for (size_t i=0;i<UVSolvedMesh.size();i++)
+//        UVSolvedMesh[i]=UVSolvedMesh[i]*107.1652;
     std::cout<<"Parametrizing refined"<<std::endl;
     Geo::UVMultiPatchParam<ScalarType>::Arap(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true);
+//    for (size_t i=0;i<UVSolvedRefinedMesh.size();i++)
+//        UVSolvedRefinedMesh[i]=UVSolvedRefinedMesh[i]*107.1652;
     TriMeshBoxUV.Init(UVSolvedMesh);
     HasUVMapping=true;
 }
@@ -746,7 +767,7 @@ void UpdateDevelopableResult()
 }
 
 
-void ReupdateDevelopFromScratch()
+void ReupdateDevelopFromScratch(bool reUpdpatch=true)
 {
     //DevCond.writeDebug=false;
     DevCond.final_smooth=true;
@@ -755,7 +776,8 @@ void ReupdateDevelopFromScratch()
     //std::cout<<"MAKE BORDER CONS:"<<DevCond.make_border_consistent<<std::endl;
     DevCond.Init(MeshBox.Diag()*MaxDevErr,MeshBox.Diag()*ruling_space);
     std::cout<<"updated ruling lines"<<std::endl;
-    DevCond.UpdateAllPatches(PatchM);
+    if (reUpdpatch)
+        DevCond.UpdateAllPatches(PatchM);
     std::cout<<"solving system"<<std::endl;
     //DevCond.writeDebug=true;
     bool hasUpd=DevCond.UpdateGlobalData(PatchM);
@@ -845,6 +867,12 @@ void LoadMesh(const std::string &path)
     PDeco.dynamic_smooth=true;
 
     InitSymmetryPlane();
+
+#ifdef COMPARE
+    LoadOBJ(ComparePath,ComparePos,CompareFaces,true);
+    ComputeNormals(ComparePos,CompareFaces,FaceNormalsCompare,VertNormalsCompare);
+    Geo::getFFAdjacency(CompareFaces,NextFCompare,NextECompare);
+#endif
 }
 
 void LoadField(const std::string &path)
@@ -1057,6 +1085,9 @@ void SetRenderBar()
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW RESULT");
     ImGui::Checkbox("Draw Developable", &showDevelopable);
     ImGui::Checkbox("Draw Refined Developable", &showRefinedDevelopable);
+#ifdef COMPARE
+    ImGui::Checkbox("Draw Compare", &showCompare);
+#endif
     ImGui::Checkbox("Draw Developable Constraints", &showDevelopableConstraints);
     ImGui::End();
 }
@@ -1298,7 +1329,9 @@ void GLDrawMesh()
         Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
 
 
-        Geo::Point3<ScalarType> solved_mesh_color(0.7,0.7, 0.7);
+        //Geo::Point3<ScalarType> solved_mesh_color(0.7,0.7, 0.7);
+        Geo::Point3<ScalarType> solved_mesh_color(0.7,1.0, 0.8);
+
         GLDraw::glColor(solved_mesh_color);
 
         GLDraw::GLDrawBorders<ScalarType>(SolvedVertPos,SolvedFaces,NextFSolved,(ScalarType)10);
@@ -1308,6 +1341,21 @@ void GLDrawMesh()
         glPopAttrib();
     }
 
+#ifdef COMPARE
+    if (showCompare)
+    {
+
+        //Geo::Point3<ScalarType> solved_mesh_color(0.7,0.7, 0.7);
+        Geo::Point3<ScalarType> solved_mesh_color(0.7,1.0, 0.8);
+
+        GLDraw::glColor(solved_mesh_color);
+
+        GLDraw::GLDrawBorders<ScalarType>(ComparePos,CompareFaces,NextFCompare,(ScalarType)10);
+        GLDraw::DrawSurfaceMesh<ScalarType>(ComparePos,CompareFaces,
+                                            FaceNormalsCompare,VertNormalsCompare,
+                                            true,false,true,false,GLDraw::TRTriangle);//&SolvedFacesColor);
+    }
+#endif
     if (showRefinedDevelopable)
     {
         Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
@@ -1359,7 +1407,7 @@ void GLDrawMesh()
         //glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w, mesh_color.z * mesh_color.w, mesh_color.w);
         glPushAttrib(GL_ALL_ATTRIB_BITS);
         glLineWidth(line_thick);
-        GLDraw::DrawSurfaceMesh<ScalarType>(VertPos,Connectivity,FaceNormals,VertNormals,true,true,true,
+        GLDraw::DrawSurfaceMesh<ScalarType>(VertPos,Connectivity,FaceNormals,VertNormals,true,false,true,
                                             (showDevelopable||showRefinedDevelopable),GLDraw::TRTriangle,&FaceCol);
         glPopAttrib();
     }
@@ -1419,7 +1467,20 @@ std::string folderProjectName;
 void CreateOutputFolder()
 {
     folderProjectName = ProjectName;
-    folderProjectName+="_"+CurrentTimeStr;
+
+    std::ostringstream oss0;
+    oss0 << std::fixed << std::setprecision(3) << MaxDevErr;
+    std::string str0 = oss0.str();
+    folderProjectName+="_D"+str0;
+
+    std::ostringstream oss1;
+    oss1 << std::fixed << std::setprecision(2) << SmoothVal;
+    std::string str1 = oss1.str();
+    folderProjectName+="_S"+str1;
+    if (Symmetrize)
+        folderProjectName+="_sym";
+    if (PDeco.split_removal)
+        folderProjectName+="_split";
 
     try {
         // Check if the folder already exists
@@ -1488,17 +1549,23 @@ void UpdateCurrentDateTimeCompact() {
 
 bool SaveSetup()
 {
-    ScalarType SmoothF=SParam.GlobalSmoothVal;
-    bool dynamic_smooth=PDeco.dynamic_smooth;
-    ScalarType devVal=MaxDevErr;
+    //ScalarType SmoothF=SParam.GlobalSmoothVal;
+    //bool dynamic_smooth=PDeco.dynamic_smooth;
+    //ScalarType devVal=MaxDevErr;
     //std::string pathN=ProjectName+"_setup_"+CurrentTimeStr+std::string(".txt");
     std::string pathN=folderProjectName+"/"+MeshName+"_setup.txt";
     std::ofstream fout(pathN.c_str());
     if(!fout) return false;
 
-    fout<<"field smoothness:"<<SmoothF<<std::endl;
-    fout<<"dynamic smooth:"<<dynamic_smooth<<std::endl;
-    fout<<"developability:"<<devVal<<std::endl;
+    fout<<"RUNNING:"<<commandLine.c_str()<<std::endl;
+
+    fout<<"field smoothness:"<<SParam.GlobalSmoothVal<<std::endl;
+    fout<<"border smooth:"<<DevCond.final_smooth_BorderSmooth<<std::endl;
+    fout<<"bending w:"<<DevCond.final_smooth_BendingWeight<<std::endl;
+    fout<<"anchor w:"<<DevCond.final_smoot_AnchorPointsWeight<<std::endl;
+    fout<<"symmetry:"<<Symmetrize<<std::endl;
+    fout<<"finalSplit:"<<PDeco.split_removal<<std::endl;
+    fout<<"Running Time:"<<floor(elapsed_time)<<std::endl;
 
     fout.close();
     return true;
@@ -1567,13 +1634,16 @@ void BatchProcess()
         RemoveSymmetryLineIfPossible();
 
     }
-    ReupdateDevelopFromScratch();
+    ReupdateDevelopFromScratch(true);
 
-    std::cout<<"7 - Parametrizing"<<std::endl;
-    ParametrizeSolved();
+    if (EtractSVG)
+    {
+        std::cout<<"7 - Parametrizing"<<std::endl;
+        ParametrizeSolved();
 
-    std::cout<<"8 - Updating Colors"<<std::endl;
-    UpdateColorsAfterPathChange();
+        std::cout<<"8 - Updating Colors"<<std::endl;
+        UpdateColorsAfterPathChange();
+    }
 
     showDevelopable=true;
     showDevelopableConstraints=true;
@@ -1587,7 +1657,7 @@ void BatchProcess()
 
     // Calculate the elapsed time in milliseconds
     auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time);
-    double elapsed_time = duration.count() / 1000.0;  // Convert to milliseconds
+    elapsed_time = duration.count() / 1000.0;  // Convert to milliseconds
 
     std::cout << "Elapsed time: " << elapsed_time << " milliseconds" << std::endl;
 
@@ -1616,7 +1686,9 @@ void SetDecomposeBar()
     //    }
 
     ImGui::SameLine();
-    ImGui::Checkbox("Use Symmetry", &Symmetrize);
+    ImGui::Checkbox("Symmetry", &Symmetrize);
+    ImGui::SameLine();
+    ImGui::Checkbox("SVG", &EtractSVG);
 
 
     if (ImGui::Button("Split Symmetry"))
@@ -1719,6 +1791,8 @@ void SetDecomposeBar()
     ImGui::SetNextItemWidth(50);
     ImGui::InputFloat("Smooth Bend",&smoothBend);
     DevCond.final_smooth_BendingWeight=(ScalarType)smoothBend;
+    ImGui::SameLine();
+    ImGui::Checkbox("Adaptive Bend", &DevCond.AdaptiveBend);
 
 
     float anchorW=DevCond.final_smoot_AnchorPointsWeight;
@@ -1732,7 +1806,7 @@ void SetDecomposeBar()
     ImGui::SameLine();
     ImGui::Checkbox("Reproject", &DevCond.final_reproject);
 
-    //ImGui::Checkbox("Dynamic Smooth", &PDeco.dynamic_smooth);
+    ImGui::Checkbox("Dynamic Smooth", &PDeco.dynamic_smooth);
     ImGui::Checkbox("Final Split Path", &PDeco.split_removal);
     //ImGui::Checkbox("Final Remove", &Do_remove);
 
@@ -1857,6 +1931,13 @@ void SaveSVG()
     subMeshFilename.append("_layout.svg");
     SvgExporter<ScalarType>::SVGParameters Param;
     Param.out_file=subMeshFilename;
+    Param.scaleVal=2.3560;
+    Param.border_size*=Param.scaleVal;
+    Param.border_sheet*=Param.scaleVal;
+    Param.text_size*=Param.scaleVal;
+//    Param.text_dist*=Param.scaleVal;
+//    Param.strokeCut*=Param.scaleVal;
+//    Param.strokeIntern*=Param.scaleVal;
 
     std::vector<std::vector<ScalarType> > VertPos3D,VertPos2D;
     VertPos3D.resize(SolvedVertPos.size());
@@ -1891,7 +1972,11 @@ void SaveAll()
     SaveField();
     SaveMesh();
     SaveDevelopable();
-    SaveSVG();
+    if (EtractSVG)
+    {
+        std::cout<<"*****SAVING SVG******"<<std::endl;
+        SaveSVG();
+    }
 }
 
 void SetExportBar()
@@ -1925,7 +2010,11 @@ bool do_batch=false;
 
 int main(int argc, char *argv[])
 {
-
+    std::stringstream commandLineStr;
+    for (int i = 0; i < argc; ++i) {
+        commandLineStr << argv[i] << " ";
+    }
+    commandLine=commandLineStr.str();
     //oss<<"Initialized Log Window"<<std::endl;
     //AScene.SetOutputStream(&oss);
 
@@ -1961,29 +2050,29 @@ int main(int argc, char *argv[])
                     std::cout<<"ERROR LOADING FIELD"<<std::endl;
                 continue;
             }
-            if (std::string(argv[i])==std::string("-dsmooth"))
-            {
-                PDeco.dynamic_smooth=true;
-                continue;
-            }
-            if (std::string(argv[i])==std::string("-fsmooth"))
-            {
-                if ((i+1)>=argc)continue;
-                float floatValue;
-                try {
-                    // Convert the command-line argument to a float
-                    floatValue = std::stof(argv[i+1]);
-                    // Use the float value as needed
-                    std::cout << "Float value: " << floatValue << std::endl;
-                } catch (const std::invalid_argument& e) {
-                    std::cerr << "Invalid argument: " << e.what() << std::endl;
-                    continue;
-                } catch (const std::out_of_range& e) {
-                    std::cerr << "Out of range error: " << e.what() << std::endl;
-                    continue;
-                }
-                SParam.GlobalSmoothVal=floatValue;
-            }
+//            if (std::string(argv[i])==std::string("-dsmooth"))
+//            {
+//                PDeco.dynamic_smooth=true;
+//                continue;
+//            }
+//            if (std::string(argv[i])==std::string("-fsmooth"))
+//            {
+//                if ((i+1)>=argc)continue;
+//                float floatValue;
+//                try {
+//                    // Convert the command-line argument to a float
+//                    floatValue = std::stof(argv[i+1]);
+//                    // Use the float value as needed
+//                    std::cout << "Float value: " << floatValue << std::endl;
+//                } catch (const std::invalid_argument& e) {
+//                    std::cerr << "Invalid argument: " << e.what() << std::endl;
+//                    continue;
+//                } catch (const std::out_of_range& e) {
+//                    std::cerr << "Out of range error: " << e.what() << std::endl;
+//                    continue;
+//                }
+//                SParam.GlobalSmoothVal=floatValue;
+//            }
             if (std::string(argv[i])==std::string("-devel"))
             {
                 if ((i+1)>=argc)continue;
@@ -2001,6 +2090,44 @@ int main(int argc, char *argv[])
                     continue;
                 }
                 MaxDevErr=floatValue;
+            }
+
+            if (std::string(argv[i])==std::string("-smoothfact"))
+            {
+                if ((i+1)>=argc)continue;
+                try {
+                    // Convert the command-line argument to a float
+                    SmoothVal = std::stof(argv[i+1]);
+                    // Use the float value as needed
+                    std::cout << "Float value: " << SmoothVal << std::endl;
+                } catch (const std::invalid_argument& e) {
+                    std::cerr << "Invalid argument: " << e.what() << std::endl;
+                    continue;
+                } catch (const std::out_of_range& e) {
+                    std::cerr << "Out of range error: " << e.what() << std::endl;
+                    continue;
+                }
+                DevCond.final_smooth_BorderSmooth*=SmoothVal;
+                DevCond.final_smooth_BendingWeight*=SmoothVal;
+                DevCond.final_smoot_AnchorPointsWeight/=SmoothVal;
+            }
+
+            if (std::string(argv[i])==std::string("-symmetry"))
+            {
+                Symmetrize=true;
+                //continue;
+            }
+
+            if (std::string(argv[i])==std::string("-finalsplit"))
+            {
+                PDeco.split_removal=true;
+                //continue;
+            }
+
+            if (std::string(argv[i])==std::string("-svg"))
+            {
+                EtractSVG=true;
+                //continue;
             }
         }
     }
@@ -2066,6 +2193,7 @@ int main(int argc, char *argv[])
             SaveSetup();
             SaveAll();
             do_batch=false;
+            exit(0);
         }
     }
 

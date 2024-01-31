@@ -616,12 +616,17 @@ void GLDrawSegmentGroup()
         for (size_t j=0;j<PatchSegmentsGroups[i][LocGroup].size();j++)
         {
             Geo::Segment2<ScalarType> Seg=PatchSegmentsGroups[i][LocGroup][j];
-            GLDraw::GLDrawSegment<ScalarType>(Seg.P(0),Seg.P(1),2);
+            GLDraw::GLDrawSegment<ScalarType>(Seg.P(0),Seg.P(1),4,-1,
+                                              Geo::Point3<ScalarType>(0,0,0),
+                                              Geo::Point3<ScalarType>(0,0,1));
         }
+
         for (size_t j=0;j<PatchSegmentsSide[i][LocGroup].size();j++)
         {
             Geo::Segment2<ScalarType> Seg=PatchSegmentsSide[i][LocGroup][j];
-            GLDraw::GLDrawSegment<ScalarType>(Seg.P(0),Seg.P(1),20);
+            GLDraw::GLDrawSegment<ScalarType>(Seg.P(0),Seg.P(1),15,-1,
+                                              Geo::Point3<ScalarType>(0,0,0),
+                                              Geo::Point3<ScalarType>(0,0,1));
         }
     }
 }
@@ -634,13 +639,32 @@ void TestSegments()
 
     PatchSegmentsGroups.clear();
     PatchSegmentsSide.clear();
-    ScalarType StepSize=TriMeshBox.Diag()*0.05;
+    ScalarType StepSize=TriMeshBox.Diag()*0.01;
     for (int c=0;c<NumComponents;c++)
     {
 
         PatchSegmentsGroups.resize(PatchSegmentsGroups.size()+1);
         PatchSegmentsSide.resize(PatchSegmentsSide.size()+1);
-        if (SubMeshesCorners[c].size()<=2)continue;
+        //if (SubMeshesCorners[c].size()<=2)continue;
+        if (SubMeshesCorners[c].size()==2)
+        {
+            Geo::TriangleSpatialIndex2D<ScalarType> TriIndex2D;
+            TriIndex2D.Init(SubMeshVertPosUV[c],SubMeshesFaces[c]);
+//            (const std::vector<Geo::Point2<ScalarType> > &VertPosUV,
+//                                                      const std::vector<std::vector<int> > &Faces,
+//                                                      const std::vector<int> &CornersIDX,
+//                                                      const ScalarType StepSize,
+//                                                      const Geo::TriangleSpatialIndex2D<ScalarType> &TriIndex2D,
+//                                                      std::vector<std::vector<Geo::Segment2<ScalarType> > > &SegmentsSide,
+//                                                      std::vector<std::vector<Geo::Segment2<ScalarType> > > &SegmentsGroups)
+
+            DevelopablePatch<ScalarType>::SampleSegGroupsTwoCorners(SubMeshVertPosUV[c],
+                                                                    SubMeshesFaces[c],
+                                                                    SubMeshesCorners[c],StepSize,TriIndex2D,
+                                                                    PatchSegmentsSide[c],
+                                                                    PatchSegmentsGroups[c]);
+        }
+        else
         DevelopablePatch<ScalarType>::SampleSegGroups(SubMeshVertPosUV[c],
                                                       SubMeshesFaces[c],
                                                       SubMeshesCorners[c],
@@ -846,8 +870,9 @@ void Optimize()
     //    WriteOBJ("test_ref.obj",RefinedSolvedVertPos,RefinedConnectivityTriMesh);
 
     std::cout<<"Initializing Constraints"<<std::endl;
-    DevApprox.WeightBorderSmooth=1;
-
+    DevApprox.WeightBorderSmooth=4;
+    DevApprox.WeightSideAnchor=0.5;
+    DevApprox.BendingWeight=8;
 //    std::vector<Geo::Point3<ScalarType> > AnchorPos;
 //    GetAnchorPos(PatchM,AnchorPos);
     std::vector<Geo::Point3<ScalarType> > AnchorPos;
@@ -940,20 +965,20 @@ void DrawDevelopableConstraints3D()
         {
             GLDraw::GLDrawEdges<ScalarType>(RefinedSolvedVertPos,
                                             DevelopableEdges,
-                                            10,Geo::Point3<ScalarType>(1,1,0));
+                                            10,Geo::Point3<ScalarType>(0,0,1));
         }
         if (DrawTargetForm)
         {
             GLDraw::GLDrawEdges<ScalarType>(RefinedTargetVertPos,
                                             DevelopableEdges,
-                                            10,Geo::Point3<ScalarType>(1,1,0));
+                                            10,Geo::Point3<ScalarType>(0,0,1));
         }
     }else
     {
 
         GLDraw::GLDrawEdges<ScalarType>(SubMeshesVertPos3D[curr_comp],
                                         SubMeshDevelopableEdges[curr_comp],
-                                        10,Geo::Point3<ScalarType>(1,1,0));
+                                        10,Geo::Point3<ScalarType>(0,0,1));
     }
 }
 
@@ -1812,7 +1837,7 @@ void GLTriDrawMeshUV()
         {
             if (DrawInputMesh)
             {
-                //GLDraw::GLDrawBorders<ScalarType>(SolvedVertPosUV,ConnectivityTriMesh,NextFTriM,(ScalarType)20);
+                GLDraw::GLDrawBorders<ScalarType>(SolvedVertPosUV,ConnectivityTriMesh,NextFTriM,(ScalarType)8);
                 GLDraw::DrawUVMesh<ScalarType>(SolvedVertPosUV,ConnectivityTriMesh,
                                                true,true,TRM,&FaceColorSolved);
             }
@@ -1927,7 +1952,7 @@ void GLDrawData()
         if (DrawConstraints)
         {
             DrawDevelopableConstraintsUV();
-            DrawBendingConstraintsUV();
+            //DrawBendingConstraintsUV();
         }
 
         if (DrawCrossField)
@@ -1967,7 +1992,7 @@ void GLDrawData()
         if (DrawConstraints)
         {
             DrawDevelopableConstraints3D();
-            DrawBendingConstraints3D();
+            //DrawBendingConstraints3D();
         }
 
         if (DrawCrossField)

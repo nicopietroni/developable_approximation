@@ -40,6 +40,7 @@ public:
     ScalarType WeightBorderSmooth;
     ScalarType WeightSideAnchor;
     bool Bilaplacian;
+    bool AdaptiveBend;
 
 private:
 
@@ -430,7 +431,11 @@ private:
             for (size_t c=0;c<3;c++)
             {
                 Geo::LinearConstraint<ScalarType> Constr;
-                Constr.Weight=BendingWeight*BendingConstr[i].Weight;
+                if (AdaptiveBend)
+                    Constr.Weight=BendingWeight*BendingConstr[i].Weight;
+                else
+                    Constr.Weight=BendingWeight;
+
                 Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0E1,c,-l1));
                 Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1E1,c,-(1-l1)));
 
@@ -810,6 +815,7 @@ public:
         DevelWeight=1000000;
         WeightSeamConstr=100;
         WeightFixedConstr=10;
+        AdaptiveBend=true;
     }
 };
 #endif
