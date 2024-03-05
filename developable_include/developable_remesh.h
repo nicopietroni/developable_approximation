@@ -1,0 +1,316 @@
+#ifndef DEVELOPABLE_REMESH
+#define DEVELOPABLE_REMESH
+
+#include "developable_statistics.h"
+#include "line3.h"
+#include <mesh_functions.h>
+#include <UV_multi_patch_param.h>
+#include <pos3.h>
+#include <igl/triangle/triangulate.h>
+
+template <class ScalarType>
+class DevelopableRemesh
+{
+public:
+
+    static void ReprojectBorder(std::vector<Geo::Point3<ScalarType> > &VertPos,
+                                const std::vector<std::vector<int> > &Connectivity,
+                                std::vector<std::pair<int,int> > &RulingEdges)
+    {
+            std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
+            Geo::ComputeNormals(VertPos,Connectivity,FaceNormals,VertNormals);
+
+
+            std::set<int> ExtremeSegs;
+            for (size_t i=0;i<RulingEdges.size();i++)
+            {
+                int IndV0=RulingEdges[i].first;
+                int IndV1=RulingEdges[i].second;
+
+                ExtremeSegs.insert(IndV0);
+                ExtremeSegs.insert(IndV1);
+
+            }
+
+            //get boundary sequences
+            std::vector<std::vector<int> > NextF,NextE;
+            Geo::getFFAdjacency(Connectivity,NextF,NextE);
+            std::vector<std::vector<int > > BorderVIdx;
+            getBorderSequncesVert(Connectivity,NextF,NextE,BorderVIdx);
+
+            //resort border from one extreme
+            for (size_t i=0;i<BorderVIdx.size();i++)
+            {
+                int starting=-1;
+                for (size_t j=0;j<BorderVIdx[i].size();j++)
+                {
+                    int CuccVIDX=BorderVIdx[i][j];
+                    if (ExtremeSegs.count(CuccVIDX)==0)continue;
+                    starting=j;
+                    break;
+                }
+                if (starting==-1)continue;
+                std::rotate(BorderVIdx[i].begin(), BorderVIdx[i].begin()+starting, BorderVIdx[i].end());
+            }
+
+            //then reproejct borders
+            for (size_t i=0;i<BorderVIdx.size();i++)
+            {
+                int CornIdx0=BorderVIdx[i][0];
+                if (ExtremeSegs.count(CornIdx0)==0)continue;
+                for (size_t j=0;j<BorderVIdx[i].size();j++)
+                {
+                    int CuccVIDX=BorderVIdx[i][j];
+                    if (ExtremeSegs.count(CuccVIDX)>0)
+                    {
+                        CornIdx0=CuccVIDX;
+                        continue;
+                    }
+                    //find next
+                    int sizeB=BorderVIdx[i].size();
+                    int CornIdx1=-1;
+                    for (size_t k=0;k<sizeB;k++)
+                    {
+                        int CuccVIDX=BorderVIdx[i][(j+k+1)%sizeB];
+                        if (ExtremeSegs.count(CuccVIDX)>0)
+                        {
+                            CornIdx1=CuccVIDX;
+                            break;
+                        }
+                    }
+                    if (CornIdx1==-1)continue;
+                    if (CornIdx0==CornIdx1)continue;
+
+                    Geo::Plane3<ScalarType> Pl;
+                    Geo::Point3<ScalarType> P0=VertPos[CornIdx0];
+                    Geo::Point3<ScalarType> P1=VertPos[CornIdx1];
+                    Geo::Point3<ScalarType> Center=(P0+P1)/2;
+                    Geo::Point3<ScalarType> AvgNorm=VertNormals[CornIdx0]+VertNormals[CornIdx1];
+                    AvgNorm.Normalize();
+                    Pl.Init((P0+P1)/2,AvgNorm);
+
+                    VertPos[CuccVIDX]=Pl.Project(VertPos[CuccVIDX]);
+                }
+            }
+    }
+
+    static void ReprojectOnRuling(std::vector<Geo::Point3<ScalarType> > &VertPos,
+                                  const std::vector<std::pair<int,int> > &RulingEdges)
+    {
+        //reproject along best line
+        std::vector<Geo::Line3<ScalarType> > FittedLines;
+        DevelopableStatistics<ScalarType>::GetProjectingLine(VertPos,RulingEdges,FittedLines);
+        std::vector<std::pair<int,int> > FittedSegs;
+        std::set<int> ExtremeSegs;
+        for (size_t i=0;i<RulingEdges.size();i++)
+        {
+            int IndV0=RulingEdges[i].first;
+            int IndV1=RulingEdges[i].second;
+            FittedSegs.push_back(std::pair<int,int>(std::min(IndV0,IndV1),std::max(IndV0,IndV1)));
+            ExtremeSegs.insert(IndV0);
+            ExtremeSegs.insert(IndV1);
+            Geo::Point3<ScalarType> Pos0=VertPos[IndV0];
+            Geo::Point3<ScalarType> Pos1=VertPos[IndV1];
+            Geo::Line3<ScalarType> ProjLine=FittedLines[i];
+            VertPos[IndV0]=ProjLine.ClosestPoint(Pos0);
+            VertPos[IndV1]=ProjLine.ClosestPoint(Pos1);
+        }
+    }
+
+    static void SmoothWithRuling(std::vector<Geo::Point3<ScalarType> > &VertPos,
+                                 const std::vector<std::vector<int> > &Connectivity,
+                                 std::vector<std::pair<int,int> > &RulingEdges)
+    {
+
+        //then smooth
+        std::vector<bool> IsB;
+        Geo::getBorderVert(Connectivity,IsB);
+        std::vector<int> FixedVert;
+        for (size_t i=0;i<VertPos.size();i++)
+            if (IsB[i])FixedVert.push_back(i);
+
+        SmoothLaplacian(VertPos,Connectivity,100,
+                        FixedVert,RulingEdges);
+    }
+
+    static bool TriangulatePoly(std::vector<Geo::Point2<ScalarType> > &VertPos,
+                                std::vector<std::vector<int> > &NewFace)
+    {
+        //set edges
+        Eigen::MatrixXi E(VertPos.size(), 2);
+        for (int i = 0; i < VertPos.size(); i++) {
+            E(i, 0) = i;
+            E(i, 1) = (i + 1) % VertPos.size(); // Wrap around to the first vertex
+        }
+
+        //set vertices
+        typename EigenInterface<ScalarType>::MatrixXm Vf;
+        EigenInterface<ScalarType>::GetVertData(VertPos,Vf);
+
+        typename EigenInterface<ScalarType>::MatrixXm TVf;
+        Eigen::MatrixXi TF;
+        igl::triangle::triangulate(Vf, E,Eigen::MatrixXd(0, 0), "pQ", TVf, TF);
+
+        if (TVf.rows()!=VertPos.size())
+        {
+            std::cout<<"WARNING TRIANGULATION"<<std::endl;
+            return false;
+        }
+
+        //        // copy faces
+        NewFace.clear();
+        NewFace.resize(TF.rows());
+        for (int i = 0; i < (int)TF.rows(); i++)
+        {
+            for (int j = 0; j < 3; j++)
+                NewFace[i].push_back(TF(i,j));
+        }
+        return true;
+    }
+
+    static bool TriangulateOnlyBorder(const std::vector<Geo::Point3<ScalarType> > &VertPos,
+                                      const std::vector<std::vector<int> > &Connectivity,
+                                      const std::set<Geo::Point3<ScalarType>  > &BorderPos,
+                                      std::vector<Geo::Point3<ScalarType>  > &NewVerPos,
+                                      std::vector<std::vector<int> > &NewConnectivity)
+    {
+        std::vector<Geo::Point2<ScalarType> > VertUV;
+        bool param_correctly=Geo::UVParam<ScalarType>::LeastSquaresConformal(VertPos,Connectivity,VertUV);
+        if (!param_correctly)return false;
+
+        //get sequences of vertices
+        std::vector<std::vector<int > > BorderVIdx;
+        getBorderSequncesVert(Connectivity,BorderVIdx);
+        if(BorderVIdx.size()!=1)return false;
+
+        //get UV of borders
+        std::vector<Geo::Point2<ScalarType> > BorderUV;
+        for (size_t i=0;i<BorderVIdx[0].size();i++)
+        {
+            int IndexV=BorderVIdx[0][i];
+            if (BorderPos.count(VertPos[IndexV])==0)continue;
+            BorderUV.push_back(VertUV[IndexV]);
+            NewVerPos.push_back(VertPos[IndexV]);
+        }
+
+        bool done_correctly=TriangulatePoly(BorderUV,NewConnectivity);
+        return done_correctly;
+    }
+
+    static bool RemeshPatchWithRuling(const std::vector<Geo::Point3<ScalarType> > &VertPos,
+                                      const std::vector<std::vector<int> > &Connectivity,
+                                      const std::vector<std::pair<int,int> > &RulingEdges,
+                                      const std::set<Geo::Point3<ScalarType> > &BorderPos,
+                                      std::vector<Geo::Point3<ScalarType>  > &NewVerPos,
+                                      std::vector<std::vector<int> > &NewConnectivity)
+    {
+
+        std::vector<std::vector<int> > NextF,NextE;
+        Geo::getFFAdjacency(Connectivity,NextF,NextE);
+
+        //cut along strips
+        std::vector<Geo::Point3<ScalarType> > Cut_VertPos=VertPos;
+        std::vector<std::vector<int> > Cut_Connectivity=Connectivity;
+        SplitMeshFromEdges(Cut_VertPos,Cut_Connectivity,NextF,NextE,RulingEdges);
+
+        //get connected components
+        std::vector<std::vector<Geo::Point3<ScalarType> > > SubMeshesV;
+        std::vector<std::vector<std::vector<int> > > SubMeshesF;
+        std::vector<std::vector<int> > OriginalV,OriginalF;
+
+        SplitByFFConnectedComponenent(Cut_VertPos,Cut_Connectivity,
+                                      SubMeshesV,SubMeshesF,
+                                      OriginalV,OriginalF);
+
+        std::map<Geo::Point3<ScalarType>,int> VertPosMap;
+        for (size_t i=0;i<VertPos.size();i++)
+            VertPosMap[VertPos[i]]=i;
+
+        //then for each component
+        NewVerPos.clear();
+        NewConnectivity.clear();
+        for (size_t i=0;i<SubMeshesF.size();i++)
+        {
+            std::vector<std::vector<int> > NewFacesLoc;
+            std::vector<Geo::Point3<ScalarType> > NewVertLoc;
+            bool correct=TriangulateOnlyBorder(SubMeshesV[i],SubMeshesF[i],BorderPos,NewVertLoc,NewFacesLoc);
+            if (!correct)
+            {
+                NewFacesLoc=SubMeshesF[i];
+                NewVertLoc=SubMeshesV[i];
+                std::cout<<"WARNING ERROR IN TASSELLATION"<<std::endl;
+            }
+            AppendMesh<ScalarType>(NewVerPos,NewConnectivity,NewVertLoc,NewFacesLoc);
+        }
+        RemoveDuplicatedVert(NewVerPos,NewConnectivity);
+        //WriteOBJ("test_devel_remesh.obj",NewVert,NewFaces);
+
+    }
+
+    static bool RemeshWithRuling(const std::vector<Geo::Point3<ScalarType> > &VertPos,
+                                 const std::vector<std::vector<int> > &Connectivity,
+                                 const std::vector<std::pair<int,int> > &RulingEdges,
+                                 std::vector<Geo::Point3<ScalarType>  > &NewVerPos,
+                                 std::vector<std::vector<int> > &NewConnectivity)
+    {
+        std::set<Geo::Point3<ScalarType> > BorderPos;
+        std::vector<size_t> BorderIdx;
+        Geo::getBorderVert(Connectivity,BorderIdx);
+        for (size_t i=0;i<BorderIdx.size();i++)
+            BorderPos.insert(VertPos[BorderIdx[i]]);
+
+        std::vector<std::vector<Geo::Point3<ScalarType> > > SubMeshesV;
+        std::vector<std::vector<std::vector<int> > > SubMeshesF;
+        std::vector<std::vector<int> > OriginalV,OriginalF;
+        SplitByFFConnectedComponenent(VertPos,Connectivity,
+                                      SubMeshesV,SubMeshesF,
+                                      OriginalV,OriginalF);
+
+        std::set<std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > > RulingPos;
+        for (size_t i=0;i<RulingEdges.size();i++)
+        {
+            int IndexV0=RulingEdges[i].first;
+            int IndexV1=RulingEdges[i].second;
+            Geo::Point3<ScalarType> Pos0=VertPos[IndexV0];
+            Geo::Point3<ScalarType> Pos1=VertPos[IndexV1];
+            std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > edgePos(std::min(Pos0,Pos1),std::max(Pos0,Pos1));
+            RulingPos.insert(edgePos);
+        }
+
+        bool allcorrect=true;
+        NewVerPos.clear();
+        NewConnectivity.clear();
+        for (size_t i=0;i<SubMeshesF.size();i++)
+        {
+
+            std::vector<std::pair<int,int> > RulingEdgesPatch;
+            for (size_t j=0;j<SubMeshesF[i].size();j++)
+                for (size_t k=0;k<3;k++)
+                {
+                    int IndexV0=SubMeshesF[i][j][k];
+                    int IndexV1=SubMeshesF[i][j][(k+1)%3];
+                    Geo::Point3<ScalarType> Pos0=SubMeshesV[i][IndexV0];
+                    Geo::Point3<ScalarType> Pos1=SubMeshesV[i][IndexV1];
+                    std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > edgePos(std::min(Pos0,Pos1),std::max(Pos0,Pos1));
+                    if (RulingPos.count(edgePos)==0)continue;
+                    RulingEdgesPatch.push_back(std::pair<int,int>(std::min(IndexV0,IndexV1),std::max(IndexV0,IndexV1)));
+                }
+
+            //unique the vector
+            std::sort(RulingEdgesPatch.begin(), RulingEdgesPatch.end());
+            RulingEdgesPatch.erase(std::unique(RulingEdgesPatch.begin(), RulingEdgesPatch.end()), RulingEdgesPatch.end());
+
+            std::vector<Geo::Point3<ScalarType>  > PatchNewVerPos;
+            std::vector<std::vector<int> > PatchNewConnectivity;
+            allcorrect|=RemeshPatchWithRuling(SubMeshesV[i],SubMeshesF[i],
+                                              RulingEdgesPatch,BorderPos,
+                                              PatchNewVerPos,
+                                              PatchNewConnectivity);
+
+            AppendMesh<ScalarType>(NewVerPos,NewConnectivity,PatchNewVerPos,PatchNewConnectivity);
+        }
+        //WriteOBJ("test_devel_remesh.obj",NewVerPos,NewConnectivity);
+    }
+
+};
+#endif

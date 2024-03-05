@@ -27,6 +27,8 @@ set(EIGENPATH  = "../../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNA
 set(DIRECTIONALPATH  = "../../TracingFieldLib/external_lib/Directional/include/" CACHE INTERNAL "")
 set(IGLLIB  = "../../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
 set(CLIPPERPATH  = "./external/Clipper/" CACHE INTERNAL "")
+set(TRIANGLEPATH  = "./external/triangle/" CACHE INTERNAL "")
+
 #set(GUROBI_OPT ON)
 
 if(GUROBI_OPT)
@@ -46,6 +48,9 @@ include_directories(${DIRECTIONALPATH})
 include_directories(${IGLLIB})
 include_directories(${BROWS_DIR})
 include_directories(${CLIPPERPATH})
+include_directories(${TRIANGLEPATH})
+
+#target_link_libraries(${PROJECT_NAME} ${LIBIGL_LIBRARIES} igl::core triangle)
 
 add_executable(${PROJECT_NAME} main.cpp
                ${IMGUI_DIR}/imgui.cpp
@@ -56,7 +61,11 @@ add_executable(${PROJECT_NAME} main.cpp
                ${IMGUI_DIR}/backends/imgui_impl_glfw.cpp
                ${IMGUI_DIR}/backends/imgui_impl_opengl2.cpp
                ${GLEWPATH}/src/glew.c
-               ./external/Clipper/clipper.cpp)
+               ./external/Clipper/clipper.cpp
+               ./external/triangle/triangle.c)
+
+#option(LIBIGL_RESTRICTED_TRIANGLE "Build target igl_restricted::triangle" ON)
+#           include(libigl)
 
 target_link_libraries(${PROJECT_NAME}
     "-framework OpenGL"

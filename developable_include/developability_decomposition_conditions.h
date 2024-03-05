@@ -211,6 +211,9 @@ public:
         DData.PerPatchHasParam[IndexPatch]=Geo::UVParam<ScalarType>::LeastSquaresConformal(PatchM.PData.SubPatchVertPos[IndexPatch],
                                                                                            PatchM.PData.SubPatchFaces[IndexPatch],
                                                                                            UVPatch);
+        //DData.PerPatchHasParam[IndexPatch]=Geo::UVParam<ScalarType>::Arap(PatchM.PData.SubPatchVertPos[IndexPatch],
+        //                                                                                   PatchM.PData.SubPatchFaces[IndexPatch],
+        //                                                                                   UVPatch);
         if (saveDbg)
         {
             std::string testUV="UV_"+std::to_string(IndexPatch)+".obj";
@@ -411,11 +414,11 @@ public:
         if (writeDebug)
             std::cout<<"mapping developability constraints"<<std::endl;
 
-//        if (make_border_consistent)
-//        {
-//            DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(DData.RefinedTargetPos3D,DData.RefinedFaces);
-//            DData.RefinedSolvedPos3D=DData.RefinedTargetPos3D;
-//        }
+        if (make_border_consistent)
+        {
+            DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(DData.RefinedTargetPos3D,DData.RefinedFaces);
+            DData.RefinedSolvedPos3D=DData.RefinedTargetPos3D;
+        }
 
         //then map the developabilty constraints
         std::set<std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > > DevelConstrPos;
@@ -512,6 +515,7 @@ public:
             DevApprox.WeightSideAnchor=final_smoot_AnchorPointsWeight;
             DevApprox.Bilaplacian=bilaplacian;
             DevApprox.AdaptiveBend=AdaptiveBend;
+            //DevApprox.DevelWeight=1000000;
         }
         DevApprox.Init(ToFixPos,AnchorPos);
         DevApprox.Solve();
@@ -521,7 +525,6 @@ public:
             DevApprox.BendingWeight=OldBendingWeight;
             DevApprox.WeightBorderSmooth=OldBorderSM;
             DevApprox.AdaptiveBend=OldAdaptiveBend;
-
             std::cout<<"Smoothing all"<<std::endl;
             if (final_reproject)
                 DevApprox.FinalReproject();

@@ -33,7 +33,9 @@ HEADERS += ../developable_include/developable_contraints.h
 HEADERS += ../developable_include/developable_approximation.h
 HEADERS += ../developable_include/developable_statistics.h
 HEADERS += ../developable_include/developable_patch.h
+HEADERS += ../developable_include/developable_remesh.h
 HEADERS += ../developable_include/developability_decomposition_conditions.h
+
 HEADERS += $$TRACEFIELD_DIR/solve/least_squares_lin_constraint_solver.h
 
 HEADERS += CMakeLists.txt

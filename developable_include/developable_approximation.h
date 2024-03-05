@@ -11,6 +11,8 @@
 #include "developable_patch.h"
 #include <pos3.h>
 #include <best_rotation.h>
+#include "fitting_points.h"
+#include "developable_remesh.h"
 
 template <class ScalarType>
 class DevelopableApproximation
@@ -748,51 +750,226 @@ public:
     ////        }
     //    }
 
+//    void ReprojectOnRuling()
+//    {
+
+//        //reproject along best line
+//        std::vector<Geo::Line3<ScalarType> > FittedLines;
+//        DevelopableStatistics<ScalarType>::GetProjectingLine(SolvedVertPos,DevelopEdges,FittedLines);
+//        std::vector<std::pair<int,int> > FittedSegs;
+//        std::set<int> ExtremeSegs;
+//        for (size_t i=0;i<DevelopEdges.size();i++)
+//        {
+//            int IndV0=DevelopEdges[i].first;
+//            int IndV1=DevelopEdges[i].second;
+//            FittedSegs.push_back(std::pair<int,int>(std::min(IndV0,IndV1),std::max(IndV0,IndV1)));
+//            ExtremeSegs.insert(IndV0);
+//            ExtremeSegs.insert(IndV1);
+//            Geo::Point3<ScalarType> Pos0=SolvedVertPos[IndV0];
+//            Geo::Point3<ScalarType> Pos1=SolvedVertPos[IndV1];
+//            Geo::Line3<ScalarType> ProjLine=FittedLines[i];
+//            SolvedVertPos[IndV0]=ProjLine.ClosestPoint(Pos0);
+//            SolvedVertPos[IndV1]=ProjLine.ClosestPoint(Pos1);
+//        }
+
+//        //then smooth
+//        std::vector<bool> IsB;
+//        Geo::getBorderVert(ConnectivityMesh,IsB);
+//        std::vector<int> FixedVert;
+//        for (size_t i=0;i<SolvedVertPos.size();i++)
+//            if (IsB[i])FixedVert.push_back(i);
+
+//        SmoothLaplacian(SolvedVertPos,ConnectivityMesh,100,
+//                        FixedVert,DevelopEdges);
+
+//    }
+
+//    void FinalReproject(int IteNum=100,ScalarType Damp=0.5)
+//    {
+////        std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
+////        Geo::ComputeNormals(SolvedVertPos,ConnectivityMesh,FaceNormals,VertNormals);
+
+//        //reproject along best line
+
+//        //DevelopableRemesh<ScalarType>::SmoothWithRuling(SolvedVertPos,ConnectivityMesh,DevelopEdges);
+//        DevelopableRemesh<ScalarType>::ReprojectOnRuling(SolvedVertPos,DevelopEdges);
+
+//        DevelopableRemesh<ScalarType>::RemeshWithRuling(SolvedVertPos,ConnectivityMesh,DevelopEdges);
+////        DevelopableRemesh<ScalarType>::ReprojectOnRuling(SolvedVertPos,DevelopEdges);
+
+////        std::vector<Geo::Line3<ScalarType> > FittedLines;
+////        DevelopableStatistics<ScalarType>::GetProjectingLine(SolvedVertPos,DevelopEdges,FittedLines);
+////        std::vector<std::pair<int,int> > FittedSegs;
+////        std::set<int> ExtremeSegs;
+////        for (size_t i=0;i<DevelopEdges.size();i++)
+////        {
+////            int IndV0=DevelopEdges[i].first;
+////            int IndV1=DevelopEdges[i].second;
+////            FittedSegs.push_back(std::pair<int,int>(std::min(IndV0,IndV1),std::max(IndV0,IndV1)));
+////            ExtremeSegs.insert(IndV0);
+////            ExtremeSegs.insert(IndV1);
+////            Geo::Point3<ScalarType> Pos0=SolvedVertPos[IndV0];
+////            Geo::Point3<ScalarType> Pos1=SolvedVertPos[IndV1];
+////            Geo::Line3<ScalarType> ProjLine=FittedLines[i];
+////            SolvedVertPos[IndV0]=ProjLine.ClosestPoint(Pos0);
+////            SolvedVertPos[IndV1]=ProjLine.ClosestPoint(Pos1);
+////        }
+
+////        //get boundary sequences
+////        std::vector<std::vector<int> > NextF,NextE;
+////        Geo::getFFAdjacency(ConnectivityMesh,NextF,NextE);
+////        std::vector<std::vector<int > > BorderVIdx;
+////        getBorderSequncesVert(ConnectivityMesh,NextF,NextE,BorderVIdx);
+
+////        //resort border from one extreme
+////        for (size_t i=0;i<BorderVIdx.size();i++)
+////        {
+////            int starting=-1;
+////            for (size_t j=0;j<BorderVIdx[i].size();j++)
+////            {
+////                int CuccVIDX=BorderVIdx[i][j];
+////                if (ExtremeSegs.count(CuccVIDX)==0)continue;
+////                starting=j;
+////                break;
+////            }
+////            if (starting==-1)continue;
+////            std::rotate(BorderVIdx[i].begin(), BorderVIdx[i].begin()+starting, BorderVIdx[i].end());
+////        }
+
+////        //then reproejct borders
+////        for (size_t i=0;i<BorderVIdx.size();i++)
+////        {
+////            int CornIdx0=BorderVIdx[i][0];
+////            if (ExtremeSegs.count(CornIdx0)==0)continue;
+////            for (size_t j=0;j<BorderVIdx[i].size();j++)
+////            {
+////                int CuccVIDX=BorderVIdx[i][j];
+////                if (ExtremeSegs.count(CuccVIDX)>0)
+////                {
+////                    CornIdx0=CuccVIDX;
+////                    continue;
+////                }
+////                //find next
+////                int sizeB=BorderVIdx[i].size();
+////                int CornIdx1=-1;
+////                for (size_t k=0;k<sizeB;k++)
+////                {
+////                    int CuccVIDX=BorderVIdx[i][(j+k+1)%sizeB];
+////                    if (ExtremeSegs.count(CuccVIDX)>0)
+////                    {
+////                        CornIdx1=CuccVIDX;
+////                        break;
+////                    }
+////                }
+////                if (CornIdx1==-1)continue;
+////                if (CornIdx0==CornIdx1)continue;
+
+////                Geo::Plane3<ScalarType> Pl;
+////                Geo::Point3<ScalarType> P0=SolvedVertPos[CornIdx0];
+////                Geo::Point3<ScalarType> P1=SolvedVertPos[CornIdx1];
+////                Geo::Point3<ScalarType> Center=(P0+P1)/2;
+////                Geo::Point3<ScalarType> AvgNorm=VertNormals[CornIdx0]+VertNormals[CornIdx1];
+////                AvgNorm.Normalize();
+////                Pl.Init((P0+P1)/2,AvgNorm);
+
+////                SolvedVertPos[CuccVIDX]=Pl.Project(SolvedVertPos[CuccVIDX]);
+////            }
+////        }
+
+//        //        //then smooth
+//        //        std::vector<bool> IsB;
+//        //        Geo::getBorderVert(ConnectivityMesh,IsB);
+//        //        std::vector<int> FixedVert;
+//        //        for (size_t i=0;i<SolvedVertPos.size();i++)
+//        //            if (IsB[i])FixedVert.push_back(i);
+
+//        //        SmoothLaplacian(SolvedVertPos,ConnectivityMesh,IteNum,
+//        //                        FixedVert,DevelopEdges);
+
+//        //       //plane reprojection
+//        //        std::vector<std::vector<int> > Kernel;
+//        //        Geo::FindVertexStar(ConnectivityMesh,Kernel);
+//        //        for (size_t curr_ite=0;curr_ite<IteNum;curr_ite++)
+//        //        {
+
+//        //            std::vector<Geo::Point3<ScalarType> > TargetPos=SolvedVertPos;
+//        //            //std::vector<int > TargetNum(SolvedVertPos.size(),0);
+
+//        //            for (size_t i=0;i<Kernel.size();i++)
+//        //            {
+//        //                std::vector<Geo::Point3<ScalarType> > KernelP;
+//        //                for (size_t j=0;j<Kernel[i].size();j++)
+//        //                {
+//        //                    int IndexV=Kernel[i][j];
+//        //                    if (IndexV==(int)i)continue;
+//        //                    KernelP.push_back(SolvedVertPos[IndexV]);
+//        //                }
+//        //                if (KernelP.size()>2)
+//        //                {
+//        //                    Geo::Plane3<ScalarType> ProjPl;
+//        //                    Geo::FittingPoint<ScalarType>::FitPlaneToPointSet(KernelP,ProjPl);
+//        //                    TargetPos[i]=ProjPl.Project(TargetPos[i]);
+//        //                }
+//        //            }
+
+//        //            for (size_t i=0;i<TargetPos.size();i++)
+//        //            {
+//        //                if (HasDevelopConstr[i])continue;
+//        //                SolvedVertPos[i]=SolvedVertPos[i]*Damp+TargetPos[i]*(1-Damp);
+//        //            }
+//        //        }
+
+//        //        std::vector<bool> IsB;
+//        //        Geo::getBorderVert(ConnectivityMesh,IsB);
+//        //        std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
+//        //        Geo::ComputeNormals(SolvedVertPos,ConnectivityMesh,FaceNormals,VertNormals);
+//        //        for (size_t i=0;i<OrigPos.size();i++)
+//        //        {
+//        //            if (IsB[i])continue;
+//        //            Geo::Plane3<ScalarType> Pl;
+//        //            Pl.Init(SolvedVertPos[i],VertNormals[i]);
+//        //            SolvedVertPos[i]=Pl.Project(OrigPos[i]);;
+//        //        }
+//    }
+
     void FinalReproject(int IteNum=100,ScalarType Damp=0.5)
     {
+        //first unify points
+        std::map<Geo::Point3<ScalarType>,std::vector<int> > PosToPoint;
+        for (size_t i=0;i<TargetVertPos.size();i++)
+            PosToPoint[TargetVertPos[i]].push_back(i);
 
-        std::vector<std::vector<int> > Kernel;
-        Geo::FindVertexStar(ConnectivityMesh,Kernel);
-        for (size_t curr_ite=0;curr_ite<IteNum;curr_ite++)
+        typename std::map<Geo::Point3<ScalarType>,std::vector<int> >::iterator Ite;
+        std::vector<std::vector<int> > ToAvg;
+        for (Ite=PosToPoint.begin();Ite!=PosToPoint.end();Ite++)
+            ToAvg.push_back((*Ite).second);
+
+        for (size_t i=0;i<ToAvg.size();i++)
         {
-
-            std::vector<Geo::Point3<ScalarType> > TargetPos=SolvedVertPos;
-            //std::vector<int > TargetNum(SolvedVertPos.size(),0);
-
-            for (size_t i=0;i<Kernel.size();i++)
+            if (ToAvg[i].size()<=1)continue;
+            Geo::Point3<ScalarType> AVGpos(0,0,0);
+            for (size_t j=0;j<ToAvg[i].size();j++)
             {
-                std::vector<Geo::Point3<ScalarType> > KernelP;
-                for (size_t j=0;j<Kernel[i].size();j++)
-                {
-                    int IndexV=Kernel[i][j];
-                    if (IndexV==(int)i)continue;
-                    KernelP.push_back(SolvedVertPos[IndexV]);
-                }
-                if (KernelP.size()>2)
-                {
-                    Geo::Plane3<ScalarType> ProjPl;
-                    Geo::PointMatch<ScalarType>::FitPlaneToPointSet(KernelP,ProjPl);
-                    TargetPos[i]=ProjPl.Project(TargetPos[i]);
-                }
+                int IndexV=ToAvg[i][j];
+                AVGpos+=SolvedVertPos[IndexV];
             }
-
-            for (size_t i=0;i<TargetPos.size();i++)
+            AVGpos/=ToAvg[i].size();
+            for (size_t j=0;j<ToAvg[i].size();j++)
             {
-                if (HasDevelopConstr[i])continue;
-                SolvedVertPos[i]=SolvedVertPos[i]*Damp+TargetPos[i]*(1-Damp);
+                int IndexV=ToAvg[i][j];
+                SolvedVertPos[IndexV]=AVGpos;
             }
         }
-        //        std::vector<bool> IsB;
-        //        Geo::getBorderVert(ConnectivityMesh,IsB);
-        //        std::vector<Geo::Point3<ScalarType> > FaceNormals,VertNormals;
-        //        Geo::ComputeNormals(SolvedVertPos,ConnectivityMesh,FaceNormals,VertNormals);
-        //        for (size_t i=0;i<OrigPos.size();i++)
-        //        {
-        //            if (IsB[i])continue;
-        //            Geo::Plane3<ScalarType> Pl;
-        //            Pl.Init(SolvedVertPos[i],VertNormals[i]);
-        //            SolvedVertPos[i]=Pl.Project(OrigPos[i]);;
-        //        }
+        //DevelopableRemesh<ScalarType>::SmoothWithRuling(SolvedVertPos,ConnectivityMesh,DevelopEdges);
+
+        //reproject along best line
+        DevelopableRemesh<ScalarType>::ReprojectOnRuling(SolvedVertPos,DevelopEdges);
+        //DevelopableRemesh<ScalarType>::ReprojectBorder(SolvedVertPos,ConnectivityMesh,DevelopEdges);
+        //std::vector<Geo::Point3<ScalarType > > &TargetVertPos;
+        //std::vector<Geo::Point3<ScalarType > > NewVertPos;
+        //std::vector<std::vector<int> > NewConnectivity;
+        //DevelopableRemesh<ScalarType>::RemeshWithRuling(SolvedVertPos,ConnectivityMesh,DevelopEdges,NewVertPos,NewConnectivity);
+        //DevelopableRemesh<ScalarType>::ReprojectOnRuling(SolvedVertPos,DevelopEdges);
     }
 
     DevelopableApproximation(std::vector<Geo::Point3<ScalarType > > &_TargetVertPos,
