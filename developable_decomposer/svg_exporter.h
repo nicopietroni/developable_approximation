@@ -128,17 +128,41 @@ template <class ScalarType> class SvgExporter {
         BoundaryV.erase(last,BoundaryV.end());
     }
 
+    static void Smooth(std::vector<Coord2DType> &To_Smooth,int steps=1)
+    {
+        std::vector<Coord2DType> NewPos;
+        NewPos.resize(To_Smooth.size(),Coord2DType(0,0));
+        for (size_t s=0;s<steps;s++)
+        {
+            int sizePoly=To_Smooth.size()-1;
+            for (size_t i=0;i<To_Smooth.size();i++)
+            {
+                Coord2DType P0=To_Smooth[(i+sizePoly-1)%sizePoly];
+                Coord2DType P1=To_Smooth[i];
+                Coord2DType P2=To_Smooth[(i+1)%sizePoly];
+                Coord2DType PNew=(P0+P1+P2)/3;
+                NewPos[i]=PNew;
+            }
+            To_Smooth=NewPos;
+        }
+    }
+
     static void CreateOffsetBoundary(const std::vector<std::vector<Coord2DType> > &Outline,
                                      std::vector< std::vector<Coord2DType> > &OffSetted,
-                                     ScalarType boundSize)
+                                     ScalarType boundSize,bool smooth=false)
     {
+        //Smooth(std::vector<Coord2DType> &To_OffSet,int steps=1)
+
         ClipperLib::ClipperOffset co;
 
         for (size_t i=0;i<Outline.size();i++)
         {
+            std::vector<Coord2DType> SmoothedOut=Outline[i];
+
             ClipperLib::Path clipOutline;
-            for (size_t j=0;j<Outline[i].size();j++)
-                clipOutline<<ClipperLib::IntPoint(Outline[i][j].X,Outline[i][j].Y);
+            for (size_t j=0;j<SmoothedOut.size();j++)
+                clipOutline<<ClipperLib::IntPoint(SmoothedOut[j].X,SmoothedOut[j].Y);
+            //co.ArcTolerance=0.5;
             co.AddPath(clipOutline, ClipperLib::jtRound,
                        ClipperLib::etClosedPolygon);
         }
@@ -155,6 +179,9 @@ template <class ScalarType> class SvgExporter {
                 Coord2DType pos(clipPos.X,clipPos.Y);
                 OffSetted.back().push_back(pos);
             }
+            if (smooth)
+            Smooth(OffSetted.back(),1);
+
         }
     }
 
@@ -248,12 +275,14 @@ template <class ScalarType> class SvgExporter {
 
     static void SavePolylines(const std::vector<std::vector<Coord2DType> > &outline2Vec,
                               const std::vector<ScalarType> &strokeSize,
+                              const std::vector<svg::Color> &strokeColor,
                               const std::vector<std::vector<Coord2DType> > LabelPos,
                               const ScalarType text_size,
                               const ScalarType border_sheet,
                               const std::string &SVG_Path)
     {
         assert(strokeSize.size()==outline2Vec.size());
+        assert(strokeColor.size()==outline2Vec.size());
 
         Coord2DType MinBox,MaxBox;
         GetBox(outline2Vec,MinBox,MaxBox);
@@ -267,7 +296,7 @@ template <class ScalarType> class SvgExporter {
         svg::Document doc(SVG_Path.c_str(), svg::Layout(dimensions, svg::Layout::BottomLeft));
         for (size_t i=0;i<outline2Vec.size();i++)
         {
-            svg::Polyline polyline(svg::Stroke(strokeSize[i], svg::Color::Black));
+            svg::Polyline polyline(svg::Stroke(strokeSize[i],strokeColor[i]));// svg::Color::Black));
             for (size_t j=0;j<outline2Vec[i].size();j++)
             {
                 Coord2DType CurrP=outline2Vec[i][j];
@@ -287,7 +316,7 @@ template <class ScalarType> class SvgExporter {
                 currPos.X+=marginX;
                 currPos.Y+=marginY;
                 svg::Text currL(svg::Point(currPos.X,currPos.Y), label.c_str(),
-                                svg::Color::Black, svg::Font(text_size, "Verdana"));
+                                svg::Color::Red, svg::Font(text_size, "Verdana"));
 
                 //try to offset to center
                 ScalarType TrX=-(label.size()*text_size*0.45)/2.0;
@@ -299,7 +328,7 @@ template <class ScalarType> class SvgExporter {
         }
 
         doc.save();
-
+        
     }
 
 
@@ -579,18 +608,23 @@ public:
         ScalarType strokeCut;
         ScalarType strokeIntern;
         std::string out_file;
+        bool add_calibration_quad;
+        bool add_ruling_lines;
+        bool rearrange;
 
         SVGParameters()
         {
-
-            scaleVal = 1;
-            border_size=10;
-            border_sheet=20;
-            text_size=5;
+            scaleVal =  2.83;
+            border_size=5;
+            border_sheet=10;
+            text_size=2.5;
             text_dist=1;
-            strokeCut=2;
-            strokeIntern=1;
+            strokeCut=0.5;
+            strokeIntern=0.5;
             out_file=std::string("outSVG.svg");
+            add_calibration_quad=true;
+            rearrange=false;
+            add_ruling_lines=true;
         }
     };
 
@@ -604,8 +638,16 @@ public:
                                const std::vector<std::vector<ScalarType> > &VertPos2D,
                                const std::vector<std::vector<int> > &Connectivity3D,
                                const std::vector<std::vector<int> > &Connectivity2D,
+                               const std::vector<std::pair<int,int> > &RulingP,
                                SVGParameters Param=SVGParameters())
     {
+        // Param.border_size*=Param.scaleVal;
+        // Param.border_sheet*=Param.scaleVal;
+        // Param.text_size*=Param.scaleVal;
+        // Param.text_dist*=Param.scaleVal;
+        // Param.strokeCut*=Param.scaleVal;
+        // Param.strokeIntern*=Param.scaleVal;
+
         //INITIAL CHECK
         assert(Connectivity3D.size()==Connectivity2D.size());
         //CheckBorderConsistency(Connectivity3D,Connectivity2D);
@@ -628,7 +670,7 @@ public:
         std::vector<std::vector<std::pair<int, int> > > outlineFEVect;
         GetOutLines(Points3D, Points2D, Connectivity3D,Connectivity2D, outline2VIdx,outlineFEVect);
         std::cout<<"Found "<<outline2VIdx.size()<<" outlines"<<std::endl;
-
+        
         //TRANSFORM INTO 2D COORDINATES
         assert(outline2VIdx.size()==outlineFEVect.size());
         std::vector<std::vector<Coord2DType> > Outline2D;
@@ -643,6 +685,10 @@ public:
             }
             Outline2D[i].push_back(Outline2D[i][0]);
         }
+        std::map<Geo::Point2<ScalarType>,int> PointToOutline;
+        for (size_t i=0;i<Outline2D.size();i++)
+            for (size_t j=0;j<Outline2D[i].size();j++)
+                PointToOutline[Outline2D[i][j]]=i;
 
         //FIND LABELS
         //find label pos in 3D
@@ -651,8 +697,11 @@ public:
 
         if ((Param.text_size>=0)&&(Param.text_dist>0))
         {
+            // SampleSeams(Points3D,Points2D,Connectivity3D,Connectivity2D,
+            //             (Param.border_size*Param.text_dist)/Param.scaleVal,LabelSamples);
             SampleSeams(Points3D,Points2D,Connectivity3D,Connectivity2D,
-                        (Param.border_size*Param.text_dist)/Param.scaleVal,LabelSamples);
+                        (Param.border_size*Param.text_dist*Param.scaleVal),
+                        LabelSamples);
             //map in 2D
 
             Vert3D_to_2D(Points3D,Connectivity3D,Connectivity2D,LabelSamples,LabelIdx2D);
@@ -664,15 +713,18 @@ public:
         //COMPUTE THE PACK IN 2D
         Geo::OutlinePacker<ScalarType> Pack;
         //Pack.Pack(Outline2D,Connectivity2D,Param.border_size);
+        
         std::vector<Coord2DType> Translation;
-        std::vector<std::vector<Coord2DType> > Polylines;
-        Pack.GetTranslation(Outline2D,Translation,Param.border_size);
+        //std::vector<std::vector<Coord2DType> > Polylines;
 
-
-
-        for (size_t i=0;i<Outline2D.size();i++)
+        if (Param.rearrange)
         {
-            Translate(Outline2D[i],Translation[i]);
+            Pack.GetTranslation(Outline2D,Translation,Param.border_size*Param.scaleVal);
+
+            for (size_t i=0;i<Outline2D.size();i++)
+            {
+                Translate(Outline2D[i],Translation[i]);
+            }
         }
 
         //translate labels
@@ -706,33 +758,90 @@ public:
 
             //SNAP THE LABEL IN THE MIDDLE OF THE BOUNDARY
             std::vector< std::vector<Coord2DType> > MiddleOffSetted;
-            CreateOffsetBoundary(Outline2D,MiddleOffSetted, Param.border_size/2);
+            CreateOffsetBoundary(Outline2D,MiddleOffSetted, (Param.scaleVal*Param.border_size)/2);
             Project(MiddleOffSetted,LabelPos2D);
         }
 
         std::vector<ScalarType> strokeSize;
-        if (Param.border_size>0)
-            strokeSize=std::vector<ScalarType>(Outline2D.size(),Param.strokeIntern);
-        else
-            strokeSize=std::vector<ScalarType> (Outline2D.size(),Param.strokeCut);
+        std::vector<svg::Color> strokeColor;
 
+        if (Param.border_size>0)
+        {
+            strokeSize=std::vector<ScalarType>(Outline2D.size(),Param.strokeIntern);//*Param.scaleVal
+            strokeColor=std::vector<svg::Color>(Outline2D.size(),svg::Color::Red);
+        }
+        else
+        {
+            strokeSize=std::vector<ScalarType> (Outline2D.size(),Param.strokeCut);//Param.scaleVal);
+            strokeColor=std::vector<svg::Color>(Outline2D.size(),svg::Color::Black);
+        }
         //ADD THE LAST BORDER
         std::vector< std::vector<Coord2DType> > FinalOffSetted;
 
         if (Param.border_size>0)
         {
-            CreateOffsetBoundary(Outline2D,FinalOffSetted, Param.border_size);
+            CreateOffsetBoundary(Outline2D,FinalOffSetted, Param.scaleVal*Param.border_size,true);
 
             for (size_t i=0;i<FinalOffSetted.size();i++)
                 FinalOffSetted[i].push_back(FinalOffSetted[i][0]);
 
             //std::cout<<OffSetted.size()<<std::endl;
             Outline2D.insert(Outline2D.end(),FinalOffSetted.begin(),FinalOffSetted.end());
-            strokeSize.resize(Outline2D.size(),Param.strokeCut);
+            strokeSize.resize(Outline2D.size(),Param.strokeCut);//*Param.scaleVal
+            strokeColor.resize(Outline2D.size(),svg::Color::Black);
         }
 
+        if (Param.add_calibration_quad)
+        {
+            //std::cout<<"ADDING CALIBRATION QUAD"<<std::endl;
+            Geo::Box2<ScalarType> BB2D;
+            for (size_t i=0;i<Outline2D.size();i++)
+                for (size_t j=0;j<Outline2D[i].size();j++)
+                    BB2D.Add(Outline2D[i][j]);
+
+            //Geo::Point2<ScalarType> MinP=BB2D.Min+Geo::Point2<ScalarType>(10,10);
+            Geo::Point2<ScalarType> MinP=BB2D.Max;//Geo::Point2<ScalarType>(10,10);
+            Outline2D.resize(Outline2D.size()+1);
+            strokeSize.resize(Outline2D.size(),Param.strokeIntern);//*Param.scaleVal*
+            strokeColor.resize(Outline2D.size(),svg::Color::Black);
+            Outline2D.back().push_back(MinP);
+            Outline2D.back().push_back(MinP+Geo::Point2<ScalarType>(10*Param.scaleVal,0));
+            Outline2D.back().push_back(MinP+Geo::Point2<ScalarType>(10*Param.scaleVal,10*Param.scaleVal));
+            Outline2D.back().push_back(MinP+Geo::Point2<ScalarType>(0,10*Param.scaleVal));
+            Outline2D.back().push_back(MinP+Geo::Point2<ScalarType>(0,0));
+        }
+        if (Param.add_ruling_lines)
+        {
+            for (size_t i=0;i<RulingP.size();i++)
+            {
+                int IndexV0=RulingP[i].first;
+                int IndexV1=RulingP[i].second;
+                Geo::Point2<ScalarType> P0_2D=Points2D[IndexV0];
+                Geo::Point2<ScalarType> P1_2D=Points2D[IndexV1];
+                std::vector<Geo::Point2<ScalarType> > RulingL;
+                RulingL.push_back(P0_2D);
+                RulingL.push_back(P1_2D);
+
+                assert(PointToOutline.count(P0_2D)>0);
+                int IndexP=PointToOutline[P0_2D];
+
+                if (Param.rearrange)
+                    Translate(RulingL,Translation[IndexP]);
+
+                Outline2D.resize(Outline2D.size()+1);
+                strokeSize.resize(Outline2D.size(),Param.strokeIntern);//*Param.scaleVal*
+                strokeColor.resize(Outline2D.size(),svg::Color::Red);
+                Outline2D.back().push_back(RulingL[0]);
+                Outline2D.back().push_back(RulingL[1]);
+            }
+        }
+        std::cout<<"Outline 2D size:"<<Outline2D.size()<<std::endl;
+        std::cout<<"strokeSize size:"<<strokeSize.size()<<std::endl;
+        std::cout<<"strokeColor size:"<<strokeColor.size()<<std::endl;
         //write everything
-        SavePolylines(Outline2D,strokeSize,LabelPos2D,Param.text_size,Param.border_sheet,Param.out_file);
+        SavePolylines(Outline2D,strokeSize,strokeColor,
+                    LabelPos2D,Param.text_size*Param.scaleVal,
+                    Param.scaleVal*Param.border_sheet,Param.out_file);
     }
 
 };

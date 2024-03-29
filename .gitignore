@@ -177,3 +177,7 @@ test_data/hal_crouch_5_D0.007_S0.00_split/hal_crouch_5_layout.obj
 test_data/hal_crouch_5_D0.007_S0.00_split/hal_crouch_5_layout.patch
 test_data/hal_crouch_5_D0.007_S0.00_split/hal_crouch_5_setup.txt
 test_data/hal_crouch_5_D0.007_S0.00_split/hal_crouch_5_submesh.obj
+developable_decomposer/.vscode/settings.json
+developable_decomposer/build/kitten_developable.mtl
+developable_decomposer/build/kitten_developable.mtl
+developable_decomposer/build/kitten_developable.mtl

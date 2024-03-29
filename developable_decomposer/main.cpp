@@ -40,6 +40,8 @@
 #include <Space_Query/triangle_grid_3D.h>
 #include "../developable_include/developability_decomposition_conditions.h"
 #include "svg_exporter.h"
+#include "texture_exporter.h"
+
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "./external/stb_image_write.h"
 
@@ -51,6 +53,10 @@
 #include <plane3.h>
 #include <UV_multi_patch_param.h>
 #include "../developable_include/developable_statistics.h"
+#include "../developable_include/developable_boolean_parts.h"
+
+// #define STB_TRUETYPE_IMPLEMENTATION
+// #include "./external/stb_truetype.h"
 
 #define DEV_INTERVAL 0.01
 
@@ -85,10 +91,9 @@ bool DrawExitNode=false;
 bool DrawCorners=false;
 bool DrawSelectedPaths=true;
 bool DrawSides=false;
-bool showDevelopable=false;
+bool showInitialMeshing=false;
 //bool showCompare=false;
-
-bool showRefinedDevelopable=false;
+bool showRefined=false;
 bool showDevelopableConstraints=false;
 bool showRemeshedDevelopable=false;
 
@@ -218,7 +223,8 @@ bool Do_remove=true;
 
 ScalarType ruling_space=DEV_INTERVAL;
 ScalarType ruling_remove=DEV_INTERVAL;
-ScalarType ruling_final=DEV_INTERVAL*0.5;
+ScalarType ruling_constant=0.5;
+//ScalarType ruling_final=DEV_INTERVAL*0.5;
 
 ScalarType ruling_remove_split=DEV_INTERVAL*2;
 
@@ -229,8 +235,8 @@ bool ShowSymmPlane=false;
 bool Symmetrize=false;
 
 Geo::Box2<ScalarType> TriMeshBoxUV;
-std::vector<Geo::Point2<ScalarType> > UVSolvedMesh;
-std::vector<Geo::Point2<ScalarType>> UVSolvedRefinedMesh;
+//std::vector<Geo::Point2<ScalarType> > UVSolvedMesh;
+//std::vector<Geo::Point2<ScalarType>> UVSolvedRefinedMesh;
 std::vector<Geo::Point2<ScalarType>> UVSolvedRemeshedMesh;
 
 bool HasUVMapping=false;
@@ -250,9 +256,11 @@ std::vector<Geo::Point3<ScalarType> > FaceNormalsCompare;
 std::vector<Geo::Point3<ScalarType> > VertNormalsCompare;
 #endif
 
+SvgExporter<ScalarType>::SVGParameters SVGParam;
+
 void InitSymmetryPlane()
 {
-    Geo::Point3<ScalarType> Center=MeshBox.Center();
+    Geo::Point3<ScalarType> Center(0,0,0);//MeshBox.Center();
     Geo::Point3<ScalarType> Dir(1,0,0);
     SymmetryPlane.Init(Center,Dir);
 }
@@ -275,22 +283,25 @@ void RemoveSymmetryLineIfPossible()
 
 void ParametrizeSolved()
 {
-    std::cout<<"Parametrizing Original"<<std::endl;
-    Geo::UVMultiPatchParam<ScalarType>::Arap(SolvedVertPos,SolvedFaces,UVSolvedMesh,true,true,100);
-    //Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(SolvedVertPos,SolvedFaces,UVSolvedMesh,true);
-    //    for (size_t i=0;i<UVSolvedMesh.size();i++)
-    //        UVSolvedMesh[i]=UVSolvedMesh[i]*107.1652;
-    std::cout<<"Parametrizing refined"<<std::endl;
-    Geo::UVMultiPatchParam<ScalarType>::Arap(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true,true,100);
-    //Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true);
-    //    for (size_t i=0;i<UVSolvedRefinedMesh.size();i++)
-    //        UVSolvedRefinedMesh[i]=UVSolvedRefinedMesh[i]*107.1652;
-    std::cout<<"Parametrizing remeshed"<<std::endl;
-    Geo::UVMultiPatchParam<ScalarType>::Arap(RemeshedSolvedVertPos,RemeshedSolvedFaces,UVSolvedRemeshedMesh,true,true,100);
+//    std::cout<<"Parametrizing Original"<<std::endl;
+//    Geo::UVMultiPatchParam<ScalarType>::Arap(SolvedVertPos,SolvedFaces,UVSolvedMesh,true,true,100);
+//    //Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(SolvedVertPos,SolvedFaces,UVSolvedMesh,true);
+//    //    for (size_t i=0;i<UVSolvedMesh.size();i++)
+//    //        UVSolvedMesh[i]=UVSolvedMesh[i]*107.1652;
+//    std::cout<<"Parametrizing refined"<<std::endl;
+//    Geo::UVMultiPatchParam<ScalarType>::Arap(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true,true,100);
+//    //Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true);
+//    //    for (size_t i=0;i<UVSolvedRefinedMesh.size();i++)
+//    //        UVSolvedRefinedMesh[i]=UVSolvedRefinedMesh[i]*107.1652;
+
+    //std::cout<<"Parametrizing remeshed"<<std::endl;
+    //Geo::UVMultiPatchParam<ScalarType>::Arap(RemeshedSolvedVertPos,RemeshedSolvedFaces,UVSolvedRemeshedMesh,true,true,100);
     //Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(RemeshedSolvedVertPos,RemeshedSolvedFaces,UVSolvedRemeshedMesh,true);
+   
+    Geo::UVMultiPatchParam<ScalarType>::Parametrize(RemeshedSolvedVertPos,RemeshedSolvedFaces,UVSolvedRemeshedMesh);
 
 
-    TriMeshBoxUV.Init(UVSolvedMesh);
+    TriMeshBoxUV.Init(UVSolvedRemeshedMesh);
     HasUVMapping=true;
 }
 
@@ -349,16 +360,16 @@ void UpdateColor()
     case 7:
         if (HasUVMapping)
         {
-            //            if (showDevelopable)
-            //            {
-            DevelopableStatistics<ScalarType>::GetFaceColorByDevelopability(SolvedVertPos,UVSolvedMesh,
-                                                                            SolvedFaces,SolvedFacesColor);
-            //SolvedFaces
-            //}
-            //            if (showRefinedDevelopable)
-            //            {
-            DevelopableStatistics<ScalarType>::GetFaceColorByDevelopability(DevCond.DData.RefinedSolvedPos3D,UVSolvedRefinedMesh,
-                                                                            DevCond.DData.RefinedFaces,RefinedFacesColor);
+//            //            if (showDevelopable)
+//            //            {
+//            DevelopableStatistics<ScalarType>::GetFaceColorByDevelopability(SolvedVertPos,UVSolvedMesh,
+//                                                                            SolvedFaces,SolvedFacesColor);
+//            //SolvedFaces
+//            //}
+//            //            if (showRefined)
+//            //            {
+//            DevelopableStatistics<ScalarType>::GetFaceColorByDevelopability(DevCond.DData.RefinedSolvedPos3D,UVSolvedRefinedMesh,
+//                                                                            DevCond.DData.RefinedFaces,RefinedFacesColor);
             //SolvedFaces
             //            }
             //            if (showR)
@@ -834,7 +845,7 @@ void ReupdateDevelopFromScratch(bool reUpdpatch=true)
 
     DevCond.make_border_consistent=true;//(!Symmetrize);
     //std::cout<<"MAKE BORDER CONS:"<<DevCond.make_border_consistent<<std::endl;
-    DevCond.Init(MeshBox.Diag()*MaxDevErr,MeshBox.Diag()*ruling_final);
+    DevCond.Init(MeshBox.Diag()*MaxDevErr,MeshBox.Diag()*DEV_INTERVAL*ruling_constant);
     std::cout<<"updated ruling lines"<<std::endl;
     if (reUpdpatch)
         DevCond.UpdateAllPatches(PatchM);
@@ -847,8 +858,8 @@ void ReupdateDevelopFromScratch(bool reUpdpatch=true)
         std::cout<<"updated correctly"<<std::endl;
         DrawSelectedPaths=false;
         showMesh=false;
-        showDevelopable=true;
-        showRefinedDevelopable=false;
+        showInitialMeshing=true;
+        showRefined=false;
         showDevelopableConstraints=true;
     }
     else
@@ -1151,9 +1162,9 @@ void SetRenderBar()
         OldCol=CurrCol;
     }
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW RESULT");
-    ImGui::Checkbox("Draw Developable", &showDevelopable);
-    ImGui::Checkbox("Draw Refined Developable", &showRefinedDevelopable);
-    ImGui::Checkbox("Draw Remeshed", &showRemeshedDevelopable);
+    ImGui::Checkbox("Draw Initial Meshing", &showInitialMeshing);
+    ImGui::Checkbox("Draw Refined Meshing", &showRefined);
+    ImGui::Checkbox("Draw Remeshed Developable", &showRemeshedDevelopable);
 #ifdef COMPARE
     ImGui::Checkbox("Draw Compare", &showCompare);
 #endif
@@ -1342,18 +1353,24 @@ void GLDrawMeshUV()
     GLDraw::glTranslate(-TriMeshBoxUV.Center());
 
     bool Wire=((DrawMode==2)||(DrawMode==3));
-    if (showDevelopable)
-    {
-        GLDraw::GLDrawBorders<ScalarType>(UVSolvedMesh,SolvedFaces,NextFSolved,(ScalarType)10);
+//    if (showInitialMeshing)
+//    {
+//        GLDraw::GLDrawBorders<ScalarType>(UVSolvedMesh,SolvedFaces,NextFSolved,(ScalarType)10);
 
-        GLDraw::DrawUVMesh<ScalarType>(UVSolvedMesh,SolvedFaces,Wire,true,GLDraw::TRTriangle);
-    }
-    if (showRefinedDevelopable)
-    {
-        GLDraw::GLDrawBorders<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,NextFRefinedSolved,(ScalarType)10);
-        GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,Wire,true,GLDraw::TRTriangle);
-    }
+//        GLDraw::DrawUVMesh<ScalarType>(UVSolvedMesh,SolvedFaces,Wire,true,GLDraw::TRTriangle);
+//    }
+//    if (showRefined)
+//    {
+//        GLDraw::GLDrawBorders<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,NextFRefinedSolved,(ScalarType)10);
+//        GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,Wire,true,GLDraw::TRTriangle);
+//    }
 
+    if (showRemeshedDevelopable)
+    {
+        GLDraw::GLDrawBorders<ScalarType>(UVSolvedRemeshedMesh,RemeshedSolvedFaces,NextFRemeshSolved,(ScalarType)10);
+
+        GLDraw::DrawUVMesh<ScalarType>(UVSolvedRemeshedMesh,RemeshedSolvedFaces,Wire,true,GLDraw::TRTriangle);
+    }
 
 }
 
@@ -1411,7 +1428,7 @@ void GLDrawMesh()
     bool Wire=((DrawMode==2)||(DrawMode==3));
     bool SmoothShade=((DrawMode==0)||(DrawMode==2));
 
-    if (showDevelopable)
+    if (showInitialMeshing)
     {
         Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
 
@@ -1453,7 +1470,7 @@ void GLDrawMesh()
                                             true,false,true,false,GLDraw::TRTriangle);//&SolvedFacesColor);
     }
 #endif
-    if (showRefinedDevelopable)
+    if (showRefined)
     {
         Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
         glPushAttrib(GL_ALL_ATTRIB_BITS);
@@ -1567,7 +1584,7 @@ void GLDrawMesh()
         glPushAttrib(GL_ALL_ATTRIB_BITS);
         glLineWidth(line_thick);
         GLDraw::DrawSurfaceMesh<ScalarType>(VertPos,Connectivity,FaceNormals,VertNormals,true,false,true,
-                                            (showDevelopable||showRefinedDevelopable),GLDraw::TRTriangle,&FaceCol);
+                                            (showInitialMeshing||showRefined),GLDraw::TRTriangle,&FaceCol);
         glPopAttrib();
     }
 
@@ -1708,10 +1725,13 @@ void RemeshWithRuling()
 {
     DevelopableRemesh<ScalarType>::RemeshWithRuling(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,
                                                     DevCond.DData.SolvedDevelopabilityEdges,
-                                                    RemeshedSolvedVertPos,RemeshedSolvedFaces);
+                                                    RemeshedSolvedVertPos,RemeshedSolvedFaces,
+                                                    FaceNormalsRemeshedSolved);
+
+    std::vector<Geo::Point3<ScalarType> > FaceNormalsSwap;
     Geo::ComputeNormals(RemeshedSolvedVertPos,RemeshedSolvedFaces,
-                        FaceNormalsRemeshedSolved,VertNormalsRemeshedSolved);
-    showDevelopable=false;
+                        FaceNormalsSwap,VertNormalsRemeshedSolved);
+    showInitialMeshing=false;
     showRemeshedDevelopable=true;
     showDevelopableConstraints=true;
     Geo::getFFAdjacency(RemeshedSolvedFaces,NextFRemeshSolved,NextERemeshSolved);
@@ -1808,19 +1828,28 @@ void BatchProcess()
     }
     ReupdateDevelopFromScratch(true);
 
-    if (EtractSVG)
-    {
-        std::cout<<"7 - Parametrizing"<<std::endl;
-        ParametrizeSolved();
+    RemeshWithRuling();
 
+    std::cout<<"7 - Parametrizing"<<std::endl;
+    ParametrizeSolved();
+
+//    if (EtractSVG)
+//    {
         std::cout<<"8 - Updating Colors"<<std::endl;
         UpdateColorsAfterPathChange();
-    }
+//    }
 
-    showDevelopable=true;
+    showInitialMeshing=false;
+    showRefined=false;
+    showRemeshedDevelopable=true;
     showDevelopableConstraints=true;
     showSing=false;
     showCross=false;
+    DrawMode=1;
+//    showDevelopable=true;
+//    showInitialMeshingConstraints=true;
+//    showSing=false;
+//    showCross=false;
 
     // Perform some operation or instructions
 
@@ -1980,7 +2009,16 @@ void SetDecomposeBar()
     ImGui::Checkbox("Reproject", &DevCond.final_reproject);
 
     ImGui::Checkbox("Dynamic Smooth", &PDeco.dynamic_smooth);
-    ImGui::Checkbox("Final Split Path", &PDeco.split_removal);
+    ImGui::SameLine();
+    ImGui::Checkbox("Final Split", &PDeco.split_removal);
+    ImGui::SameLine();
+    float finalRule=ruling_constant;
+    ImGui::SetNextItemWidth(50);
+    ImGui::InputFloat("Ruling Dens",&finalRule);
+    finalRule=std::max(finalRule,0.2f);
+    finalRule=std::min(finalRule,1.f);
+    ruling_constant=(ScalarType)finalRule;
+
     //ImGui::Checkbox("Final Remove", &Do_remove);
 
     ImGui::Separator();
@@ -2036,7 +2074,7 @@ void SetDecomposeBar()
         PDeco.RetraceOnUnsolved();
     }
 
-    if (ImGui::Button("BATCH DECOMPOSE"))
+    if (ImGui::Button("Decompose"))
     {
         PDeco.Decompose(Do_remove);
         UpdateColorsAfterPathChange();
@@ -2047,17 +2085,18 @@ void SetDecomposeBar()
     ImGui::SameLine();
     if (ImGui::Button("Smooth"))
         SmoothPaths();
+
     if (ImGui::Button("Update Develop"))
     {
         ReupdateDevelopFromScratch();
     }
-
+    ImGui::SameLine();
     if (ImGui::Button("Remesh"))
     {
         RemeshWithRuling();
     }
-
-    if (ImGui::Button("FINALIZE PATCH UV"))
+    ImGui::SameLine();
+    if (ImGui::Button("Parametrise"))
     {
         ParametrizeSolved();
     }
@@ -2065,34 +2104,63 @@ void SetDecomposeBar()
     ImGui::End();
 }
 
-void SaveSubMeshes()
+// void SaveSubMeshes()
+// {
+//     //std::string subMeshFilename=ProjectName;
+//     std::string subMeshFilename=folderProjectName+"/"+MeshName;
+//     subMeshFilename.append("_submesh.obj");
+//     PDeco.SaveSubMeshes(subMeshFilename);
+// }
+
+std::string TextureFilename;
+
+bool SaveTxt()
 {
-    //std::string subMeshFilename=ProjectName;
-    std::string subMeshFilename=folderProjectName+"/"+MeshName;
-    subMeshFilename.append("_submesh.obj");
-    PDeco.SaveSubMeshes(subMeshFilename);
+    TextureFilename=folderProjectName+"/"+MeshName;
+    TextureFilename.append("_text.bmp");
+    TxtExporter<ScalarType>::SaveTxt(UVSolvedRemeshedMesh,RemeshedSolvedFaces,TextureFilename.c_str());
+    return 0;
 }
 
 void SaveDevelopable()
 {
     //std::string devMeshFilename=ProjectName;
     std::string devMeshFilename=folderProjectName+"/"+MeshName;
-    devMeshFilename.append("_developable.obj");
+    devMeshFilename.append("_deformed.obj");
     WriteOBJ(devMeshFilename.c_str(),SolvedVertPos,SolvedFaces);
 
     std::string devMeshFilenameRefined=folderProjectName+"/"+MeshName;
-    devMeshFilename.append("_developable_ref.obj");
-    WriteOBJ(devMeshFilename.c_str(),DevCond.DData.RefinedSolvedPos3D,
+    devMeshFilenameRefined.append("_deformed_ref.obj");
+    WriteOBJ(devMeshFilenameRefined.c_str(),DevCond.DData.RefinedSolvedPos3D,
              DevCond.DData.RefinedFaces);
+
+    std::string remMeshFilenameRefined=folderProjectName+"/"+MeshName;
+    remMeshFilenameRefined.append("_developable.obj");
+
+    std::vector<Geo::Point2<ScalarType>> NormalizedUV=UVSolvedRemeshedMesh;
+    TxtExporter<ScalarType>::NormalizeUV(NormalizedUV);
+    // WriteOBJ(remMeshFilenameRefined.c_str(),RemeshedSolvedVertPos,UVSolvedRemeshedMesh,
+    //          RemeshedSolvedFaces);
+     WriteOBJ(remMeshFilenameRefined,
+              RemeshedSolvedVertPos,
+              NormalizedUV,
+              RemeshedSolvedFaces,
+              TextureFilename);
+
+            //    WriteOBJ(std::string meshFile,
+            //   const std::vector<Geo::Point3<ScalarType> > &VertPos,
+            //   const std::vector<Geo::Point2<ScalarType> > &UVPos,
+            //   const std::vector<std::vector<int> > &Connectivity,
+            //   char *pathTxt=NULL)
 }
 
-void SavePatches()
-{
-    //std::string PatchFilename=ProjectName;
-    std::string PatchFilename=folderProjectName+"/"+MeshName;
-    PatchFilename.append("_layout.patch");
-    PDeco.SavePatchesLayout(PatchFilename);
-}
+// void SavePatches()
+// {
+//     //std::string PatchFilename=ProjectName;
+//     std::string PatchFilename=folderProjectName+"/"+MeshName;
+//     PatchFilename.append("_layout.patch");
+//     PDeco.SavePatchesLayout(PatchFilename);
+// }
 
 void SaveField()
 {
@@ -2102,38 +2170,108 @@ void SaveField()
     WriteField(FinalFieldFilename.c_str(),VertCurv,FaceCurv);
 }
 
+//void SaveSVG()
+//{
+
+//    std::string subMeshFilename=folderProjectName+"/"+MeshName;
+//    subMeshFilename.append("_layout.svg");
+//    SvgExporter<ScalarType>::SVGParameters Param;
+//    Param.out_file=subMeshFilename;
+//    Param.scaleVal=2.3560;
+//    Param.border_size*=Param.scaleVal;
+//    Param.border_sheet*=Param.scaleVal;
+//    Param.text_size*=Param.scaleVal;
+//    //    Param.text_dist*=Param.scaleVal;
+//    //    Param.strokeCut*=Param.scaleVal;
+//    //    Param.strokeIntern*=Param.scaleVal;
+
+//    std::vector<std::vector<ScalarType> > VertPos3D,VertPos2D;
+//    VertPos3D.resize(SolvedVertPos.size());
+//    VertPos2D.resize(SolvedVertPos.size());
+//    for (size_t i=0;i<SolvedVertPos.size();i++)
+//    {
+//        VertPos3D[i].push_back(SolvedVertPos[i].X);
+//        VertPos3D[i].push_back(SolvedVertPos[i].Y);
+//        VertPos3D[i].push_back(SolvedVertPos[i].Z);
+
+//        VertPos2D[i].push_back(UVSolvedMesh[i].X);
+//        VertPos2D[i].push_back(UVSolvedMesh[i].Y);
+//        //VertPos2D[i].push_back(SolvedVertPos[i].Z);
+//    }
+
+//    //std::vector<Geo::Point3<ScalarType> > MergedPos3D=VertPos3D;
+//    SvgExporter<ScalarType>::ExportPolyline(VertPos3D,VertPos2D,SolvedFaces,SolvedFaces,Param);
+//}
+
 void SaveSVG()
 {
 
     std::string subMeshFilename=folderProjectName+"/"+MeshName;
     subMeshFilename.append("_layout.svg");
-    SvgExporter<ScalarType>::SVGParameters Param;
-    Param.out_file=subMeshFilename;
-    Param.scaleVal=2.3560;
-    Param.border_size*=Param.scaleVal;
-    Param.border_sheet*=Param.scaleVal;
-    Param.text_size*=Param.scaleVal;
+    std::cout<<"SAVING:"<<subMeshFilename.c_str()<<std::endl;
+    SVGParam.out_file=subMeshFilename;
+    
+    //Param.scaleVal=2.3560;
+    // Param.border_size*=Param.scaleVal;
+    // Param.border_sheet*=Param.scaleVal;
+    // Param.text_size*=Param.scaleVal;
     //    Param.text_dist*=Param.scaleVal;
     //    Param.strokeCut*=Param.scaleVal;
     //    Param.strokeIntern*=Param.scaleVal;
 
     std::vector<std::vector<ScalarType> > VertPos3D,VertPos2D;
-    VertPos3D.resize(SolvedVertPos.size());
-    VertPos2D.resize(SolvedVertPos.size());
-    for (size_t i=0;i<SolvedVertPos.size();i++)
+    VertPos3D.resize(RemeshedSolvedVertPos.size());
+    VertPos2D.resize(RemeshedSolvedVertPos.size());
+    for (size_t i=0;i<RemeshedSolvedVertPos.size();i++)
     {
-        VertPos3D[i].push_back(SolvedVertPos[i].X);
-        VertPos3D[i].push_back(SolvedVertPos[i].Y);
-        VertPos3D[i].push_back(SolvedVertPos[i].Z);
+        VertPos3D[i].push_back(RemeshedSolvedVertPos[i].X);
+        VertPos3D[i].push_back(RemeshedSolvedVertPos[i].Y);
+        VertPos3D[i].push_back(RemeshedSolvedVertPos[i].Z);
 
-        VertPos2D[i].push_back(UVSolvedMesh[i].X);
-        VertPos2D[i].push_back(UVSolvedMesh[i].Y);
+        VertPos2D[i].push_back(UVSolvedRemeshedMesh[i].X);
+        VertPos2D[i].push_back(UVSolvedRemeshedMesh[i].Y);
         //VertPos2D[i].push_back(SolvedVertPos[i].Z);
     }
 
     //std::vector<Geo::Point3<ScalarType> > MergedPos3D=VertPos3D;
-    SvgExporter<ScalarType>::ExportPolyline(VertPos3D,VertPos2D,SolvedFaces,SolvedFaces,Param);
+    std::vector<std::pair<int,int> > RulingExtremes;
+    DevelopableStatistics<ScalarType>::GetRulingExtremes(DevCond.DData.SolvedDevelopabilityEdges,RulingExtremes);
+
+    //save the pos
+    std::set<std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > > RulingExtremesPos;
+    for (size_t i=0;i<RulingExtremes.size();i++)
+    {
+        int IndexV0=RulingExtremes[i].first;
+        int IndexV1=RulingExtremes[i].second;
+        Geo::Point3<ScalarType> P0=DevCond.DData.RefinedSolvedPos3D[IndexV0];
+        Geo::Point3<ScalarType> P1=DevCond.DData.RefinedSolvedPos3D[IndexV1];
+        std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > Key(std::min(P0,P1),std::max(P0,P1));
+        RulingExtremesPos.insert(Key);
+    }
+    //retrieve index on remeshed
+    RulingExtremes.clear();
+    for (size_t i=0;i<RemeshedSolvedFaces.size();i++)
+    for (size_t j=0;j<RemeshedSolvedFaces[i].size();j++)
+    {
+        int IndexV0=RemeshedSolvedFaces[i][j];
+        int IndexV1=RemeshedSolvedFaces[i][(j+1)%3];
+        Geo::Point3<ScalarType> P0=RemeshedSolvedVertPos[IndexV0];
+        Geo::Point3<ScalarType> P1=RemeshedSolvedVertPos[IndexV1];
+        std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > Key(std::min(P0,P1),std::max(P0,P1));
+        if (RulingExtremesPos.count(Key)==0)continue;
+        std::pair<int,int> KeyE(std::min(IndexV0,IndexV1),std::max(IndexV0,IndexV1));
+        RulingExtremes.push_back(KeyE);
+    }
+    std::sort(RulingExtremes.begin(),RulingExtremes.end());
+    RulingExtremes.erase(std::unique(RulingExtremes.begin(), RulingExtremes.end()), RulingExtremes.end());
+    SvgExporter<ScalarType>::ExportPolyline(VertPos3D,VertPos2D,RemeshedSolvedFaces,
+                                            RemeshedSolvedFaces,RulingExtremes,SVGParam);
 }
+
+#define cimg_display 0 // Disable CImg display
+#include "./external/CImg.h"
+using namespace cimg_library;
+
 
 void SaveMesh()
 {
@@ -2143,10 +2281,32 @@ void SaveMesh()
     WriteOBJ(FinalMFilename.c_str(),VertPos,Connectivity);
 }
 
+void SaveDevelopableBooleanParts()
+{
+    std::vector<Geo::Point3<ScalarType > > ShellVert;
+    std::vector<std::vector<int> > ShellFaces;
+    std::vector<Geo::Point3<ScalarType > > RemPartVert;
+    std::vector<std::vector<int> > RemPartFaces;
+    DevelopableBooleanParts<ScalarType>::ExtractShell(SolvedVertPos,SolvedFaces,
+                                                      RemeshedSolvedVertPos,
+                                                      RemeshedSolvedFaces,
+                                                      ShellVert,ShellFaces,
+                                                      RemPartVert,RemPartFaces);
+    
+    std::string ShellMFilename=folderProjectName+"/"+MeshName;
+    ShellMFilename.append("_shell.obj");
+    WriteOBJ(ShellMFilename.c_str(),ShellVert,ShellFaces);
+
+    std::string RemMFilename=folderProjectName+"/"+MeshName;
+    RemMFilename.append("_rem.obj");
+    WriteOBJ(RemMFilename.c_str(),RemPartVert,RemPartFaces);
+}
+
 void SaveAll()
 {
-    SaveSubMeshes();
-    SavePatches();
+    //SaveSubMeshes();
+    //SavePatches();
+    SaveTxt();
     SaveField();
     SaveMesh();
     SaveDevelopable();
@@ -2155,6 +2315,7 @@ void SaveAll()
         std::cout<<"*****SAVING SVG******"<<std::endl;
         SaveSVG();
     }
+    SaveDevelopableBooleanParts();
 }
 
 void SetExportBar()

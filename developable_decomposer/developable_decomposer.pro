@@ -11,6 +11,7 @@ IGLLIB    = ../../TracingFieldLib/external_lib/libigl/include/
 EIGENPATH  = "../../TracingFieldLib/external_lib/eigen-3.4.0/"
 DIRECTIONALPATH = "../../TracingFieldLib/external_lib/Directional/include/"
 CLIPPERPATH = ./external/Clipper/
+TRIANGLEPATH  = ./external/triangle/
 
 INCLUDEPATH += $$IMGUI_DIR
 INCLUDEPATH += $$TRACEFIELD_DIR
@@ -23,6 +24,7 @@ INCLUDEPATH += $$IGLLIB
 INCLUDEPATH += $$DIRECTIONALPATH
 INCLUDEPATH += $$BROWS_DIR
 INCLUDEPATH += $$CLIPPERPATH
+INCLUDEPATH += $$TRIANGLEPATH
 
 SOURCES = main.cpp
 SOURCES += $$IMGUI_DIR/imgui.cpp $$IMGUI_DIR/imgui_demo.cpp $$IMGUI_DIR/imgui_draw.cpp $$IMGUI_DIR/imgui_tables.cpp $$IMGUI_DIR/imgui_widgets.cpp
