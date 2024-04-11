@@ -865,7 +865,9 @@ void ReupdateDevelopFromScratch(bool reUpdpatch=true)
     else
         std::cout<<"NOT updated"<<std::endl;
 
+    std::cout<<"updating developable results"<<std::endl;
     UpdateDevelopableResult();
+    std::cout<<"DONE"<<std::endl;
 
     DevCond.final_smooth=false;
     DevCond.make_border_consistent=false;
@@ -1723,11 +1725,12 @@ void UpdateCurrentDateTimeCompact() {
 
 void RemeshWithRuling()
 {
+    std::cout<<"Remesh with Ruling"<<std::endl;
     DevelopableRemesh<ScalarType>::RemeshWithRuling(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,
                                                     DevCond.DData.SolvedDevelopabilityEdges,
                                                     RemeshedSolvedVertPos,RemeshedSolvedFaces,
                                                     FaceNormalsRemeshedSolved);
-
+    std::cout<<"DONE"<<std::endl;
     std::vector<Geo::Point3<ScalarType> > FaceNormalsSwap;
     Geo::ComputeNormals(RemeshedSolvedVertPos,RemeshedSolvedFaces,
                         FaceNormalsSwap,VertNormalsRemeshedSolved);
@@ -1789,10 +1792,11 @@ void BatchProcess()
     std::cout<<"4 - Decomposing"<<std::endl;
     //PDeco.Decompose(Do_remove);
 
+    
     DevCond.Init(MeshBox.Diag()*MaxDevErr,MeshBox.Diag()*ruling_space);
-    PDeco.AddAllPaths();
-
-
+   
+    PDeco.AddAllPaths(); 
+    
     if (Do_remove)
     {
         DevCond.Init(MeshBox.Diag()*MaxDevErr,MeshBox.Diag()*ruling_remove);
@@ -2089,6 +2093,7 @@ void SetDecomposeBar()
     if (ImGui::Button("Update Develop"))
     {
         ReupdateDevelopFromScratch();
+        RemeshWithRuling();
     }
     ImGui::SameLine();
     if (ImGui::Button("Remesh"))
@@ -2154,13 +2159,13 @@ void SaveDevelopable()
             //   char *pathTxt=NULL)
 }
 
-// void SavePatches()
-// {
-//     //std::string PatchFilename=ProjectName;
-//     std::string PatchFilename=folderProjectName+"/"+MeshName;
-//     PatchFilename.append("_layout.patch");
-//     PDeco.SavePatchesLayout(PatchFilename);
-// }
+void SavePatches()
+{
+    //std::string PatchFilename=ProjectName;
+    std::string PatchFilename=folderProjectName+"/"+MeshName;
+    PatchFilename.append("_layout.patch");
+    PDeco.SavePatchesLayout(PatchFilename);
+}
 
 void SaveField()
 {
@@ -2305,7 +2310,7 @@ void SaveDevelopableBooleanParts()
 void SaveAll()
 {
     //SaveSubMeshes();
-    //SavePatches();
+    SavePatches();
     SaveTxt();
     SaveField();
     SaveMesh();

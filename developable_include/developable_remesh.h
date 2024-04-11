@@ -255,6 +255,8 @@ public:
 
         typename EigenInterface<ScalarType>::MatrixXm TVf;
         Eigen::MatrixXi TF;
+        
+        
         igl::triangle::triangulate(Vf, E,Eigen::MatrixXd(0, 0), "pQ", TVf, TF);
 
         if (TVf.rows()!=VertPos.size())
@@ -280,6 +282,7 @@ public:
                                       std::vector<Geo::Point3<ScalarType>  > &NewVerPos,
                                       std::vector<std::vector<int> > &NewConnectivity)
     {
+        
         std::vector<Geo::Point2<ScalarType> > VertUV;
         bool param_correctly=Geo::UVParam<ScalarType>::LeastSquaresConformal(VertPos,Connectivity,VertUV);
         if (!param_correctly)return false;
@@ -300,6 +303,7 @@ public:
         }
 
         bool done_correctly=TriangulatePoly(BorderUV,NewConnectivity);
+
         return done_correctly;
     }
 
@@ -312,7 +316,7 @@ public:
                                       std::vector<Geo::Point3<ScalarType>  > &FaceNormals,
                                       std::vector<std::pair<int,int> > &RulingLines)
     {
-
+       
         std::vector<std::vector<int> > NextF,NextE;
         Geo::getFFAdjacency(Connectivity,NextF,NextE);
 
@@ -320,6 +324,7 @@ public:
         std::vector<Geo::Point3<ScalarType> > Cut_VertPos=VertPos;
         std::vector<std::vector<int> > Cut_Connectivity=Connectivity;
         SplitMeshFromEdges(Cut_VertPos,Cut_Connectivity,NextF,NextE,RulingEdges);
+
 
         //get connected components
         std::vector<std::vector<Geo::Point3<ScalarType> > > SubMeshesV;
@@ -329,6 +334,7 @@ public:
         SplitByFFConnectedComponenent(Cut_VertPos,Cut_Connectivity,
                                       SubMeshesV,SubMeshesF,
                                       OriginalV,OriginalF);
+
 
         std::map<Geo::Point3<ScalarType>,int> VertPosMap;
         for (size_t i=0;i<VertPos.size();i++)
@@ -340,6 +346,7 @@ public:
         FaceNormals.clear();
         for (size_t i=0;i<SubMeshesF.size();i++)
         {
+            
             std::vector<std::vector<int> > NewFacesLoc;
             std::vector<Geo::Point3<ScalarType> > NewVertLoc;
 
@@ -360,7 +367,6 @@ public:
                 AvgN+=SubMeshFaceN[j];
             AvgN.Normalize();
 
-
 //            Geo::Plane3<ScalarType> best_plane;
 //            Geo::FittingPoint<ScalarType>::FitPlaneToPointSet(NewVerPos,best_plane);
 //            Geo::Point3<ScalarType> NormPartition=best_plane.Direction();
@@ -369,7 +375,9 @@ public:
 
             std::vector<Geo::Point3<ScalarType> > FaceNormalsRuling(NewFacesLoc.size(),AvgN);
             FaceNormals.insert(FaceNormals.end(),FaceNormalsRuling.begin(),FaceNormalsRuling.end());
+
         }
+
         RemoveDuplicatedVert(NewVerPos,NewConnectivity);
         //WriteOBJ("test_devel_remesh.obj",NewVert,NewFaces);
         return true;
@@ -387,7 +395,7 @@ public:
         Geo::getBorderVert(Connectivity,BorderIdx);
         for (size_t i=0;i<BorderIdx.size();i++)
             BorderPos.insert(VertPos[BorderIdx[i]]);
-
+        
         std::vector<std::vector<Geo::Point3<ScalarType> > > SubMeshesV;
         std::vector<std::vector<std::vector<int> > > SubMeshesF;
         std::vector<std::vector<int> > OriginalV,OriginalF;
@@ -440,7 +448,6 @@ public:
                                               PatchNewConnectivity,
                                               PatchNormals,
                                               RulingLinesPatches);
-
             FaceNormals.insert(FaceNormals.end(),PatchNormals.begin(),PatchNormals.end());
             AppendMesh<ScalarType>(NewVerPos,NewConnectivity,PatchNewVerPos,PatchNewConnectivity);
         }

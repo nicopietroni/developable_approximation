@@ -11,6 +11,7 @@
 #include <point3.h>
 #include <UV_distortion.h>
 #include <UV_utils.h>
+#include <mesh_functions.h>
 
 #define MINDIST 0.5
 
@@ -56,7 +57,7 @@ public:
 
     ScalarType MaxErr;
     ScalarType RefDevStep;
-
+     
     //ScalarType Percentile;
     bool writeDebug;
     bool final_smooth;
@@ -70,6 +71,7 @@ public:
     ScalarType final_smooth_BendingWeight;
     ScalarType final_smoot_AnchorPointsWeight;
 
+    typename Geo::UVUtils<ScalarType>::UVType ParamType;
     //int MaxSides;
 
     //save and restore status
@@ -142,6 +144,7 @@ public:
         DData.PerPatchRefinedFaces=New_PerPatchRefinedFaces;
         DData.PerPatchDevelopabilityEdges=New_PerPatchDevelopabilityEdges;
         DData.PerPatchBendingConstr=New_PerPatchBendingConstr;
+
     }
 
     void UpdatePatchData(const Geo::PatchManaging<ScalarType> &PatchM,
@@ -208,12 +211,14 @@ public:
 
         //parametrize the subpatch
         std::vector<Geo::Point2<ScalarType> > UVPatch;
-        DData.PerPatchHasParam[IndexPatch]=Geo::UVParam<ScalarType>::LeastSquaresConformal(PatchM.PData.SubPatchVertPos[IndexPatch],
-                                                                                           PatchM.PData.SubPatchFaces[IndexPatch],
-                                                                                           UVPatch);
-        //DData.PerPatchHasParam[IndexPatch]=Geo::UVParam<ScalarType>::Arap(PatchM.PData.SubPatchVertPos[IndexPatch],
-        //                                                                                   PatchM.PData.SubPatchFaces[IndexPatch],
-        //                                                                                   UVPatch);
+        if (ParamType==Geo::UVUtils<ScalarType>::UVArap)
+            DData.PerPatchHasParam[IndexPatch]=Geo::UVParam<ScalarType>::Arap(PatchM.PData.SubPatchVertPos[IndexPatch],
+                                                                              PatchM.PData.SubPatchFaces[IndexPatch],
+                                                                               UVPatch);
+        else
+             DData.PerPatchHasParam[IndexPatch]=Geo::UVParam<ScalarType>::LeastSquaresConformal(PatchM.PData.SubPatchVertPos[IndexPatch],
+                                                                                                PatchM.PData.SubPatchFaces[IndexPatch],
+                                                                                                UVPatch);
         if (saveDbg)
         {
             std::string testUV="UV_"+std::to_string(IndexPatch)+".obj";
@@ -286,6 +291,10 @@ public:
         //                     PerPatchRefinedUVs[IndexPatch],
         //                     PerPatchRefinedFaces[IndexPatch]);
         //        }
+        
+        //WriteOBJ("testBoia.obj",DData.RefinedSolvedPos3D,DData.RefinedFaces);
+
+       
         DevelopablePatch<ScalarType>::RefinePatch(DData.PerPatchRefinedPos3D[IndexPatch],
                                                   DData.PerPatchRefinedUVs[IndexPatch],
                                                   DData.PerPatchRefinedFaces[IndexPatch],
@@ -294,6 +303,8 @@ public:
                                                   RefDevStep,
                                                   DData.PerPatchDevelopabilityEdges[IndexPatch],
                                                   DData.PerPatchBendingConstr[IndexPatch]);
+
+         
     }
 
     void GetAnchorPos(const Geo::PatchManaging<ScalarType> &PatchM,
@@ -386,9 +397,11 @@ public:
                        DData.RefinedFaces,
                        DData.PerPatchRefinedPos3D[i],
                        DData.PerPatchRefinedFaces[i]);
+            
         }
 
         DData.RefinedSolvedPos3D=DData.RefinedTargetPos3D;
+
         //then check if can solve
         if (writeDebug)
         {
@@ -517,8 +530,18 @@ public:
             DevApprox.AdaptiveBend=AdaptiveBend;
             //DevApprox.DevelWeight=1000000;
         }
+       
         DevApprox.Init(ToFixPos,AnchorPos);
+        // bool isOK=DevApprox.CheckLinearConstr();
+        // if (!isOK){std::cout<<"Error LIN CONSTR !!!!"<<std::endl;exit(0);}
+
+        // bool HasNan0=HasNaNVert(DData.RefinedSolvedPos3D);
+        // if (HasNan0){std::cout<<"Error Nan 0 !!!!"<<std::endl;exit(0);}
+
         DevApprox.Solve();
+
+        // bool HasNan1=HasNaNVert(DData.RefinedSolvedPos3D);
+        // if (HasNan1){std::cout<<"Error Nan 1 !!!!"<<std::endl;exit(0);}
 
         if (final_smooth)
         {
@@ -719,6 +742,7 @@ public:
         final_reproject=true;
         AdaptiveBend=true;
         saveDbg=false;
+        ParamType=Geo::UVUtils<ScalarType>::UVArap;
         //MaxSides=5;
         //finalFlatten=false;
     }

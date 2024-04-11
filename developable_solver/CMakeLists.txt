@@ -14,6 +14,7 @@ set(GLEWPATH "/Users/134750/Desktop/code/lib/glew" CACHE INTERNAL "")
 set(TRACEFIELD_DIR = "../../TracingFieldLib/include" CACHE INTERNAL "")
 set(EIGENPATH  = "../../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
 set(IGLLIB  = "../../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
+set(TRIANGLEPATH  = "../developable_decomposer/external/triangle/" CACHE INTERNAL "")
 
 set(GUROBI_OPT ON)
 
@@ -32,6 +33,7 @@ include_directories(${GLEWPATH}/include)
 include_directories(${EIGENPATH})
 include_directories(${IGLLIB})
 include_directories(${BROWS_DIR})
+include_directories(${TRIANGLEPATH})
 
 
 add_executable(${PROJECT_NAME} main.cpp

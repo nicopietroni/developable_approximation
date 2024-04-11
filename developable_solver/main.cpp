@@ -375,26 +375,39 @@ void ParametrizePatches()
 {
     //    //std::cout<<"Parametrizing"<<std::endl;
     assert((ParamType>=0)||(ParamType<3));
-    if (ParamType==0)
-    {
-        HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::Arap(TargetVertPos,
-                                                               ConnectivityTriMesh,
-                                                               TargetVertPosUV,true,true,
-                                                               MaxArapSteps);
-    }
-    if (ParamType==1)
-    {
-        HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(TargetVertPos,
-                                                                                ConnectivityTriMesh,
-                                                                                TargetVertPosUV,true);
-    }
-    if (ParamType==2)
-    {
-        HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::Tutte(TargetVertPos,
-                                                                ConnectivityTriMesh,
-                                                                PatchCorners,TargetVertPosUV,
-                                                                true);
-    }
+    // Geo::UVMultiPatchParam<ScalarType>::MultiPatchParameters MParthPar;
+    // if (ParamType==0)
+    // {
+    //     MParthPar.ParamType = Geo::UVUtils<ScalarType>::UVLSConformal;
+    //     Parametrize(const std::vector<Geo::Point3<ScalarType>> &VertPos,
+    //                             const std::vector<std::vector<int>> &Faces,
+    //                             std::vector<Geo::Point2<ScalarType>> &VertUV,
+    //                             MultiPatchParameters MPatchParam = MultiPatchParameters())
+
+    //     HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::Parametrize(TargetVertPos,
+    //                                                                  ConnectivityTriMesh,
+    //                                                                  TargetVertPosUV,true,true,
+    //                                                            MaxArapSteps);
+    // }
+    // if (ParamType==1)
+    // {
+    //     HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(TargetVertPos,
+    //                                                                             ConnectivityTriMesh,
+    //                                                                             TargetVertPosUV,true);
+    // }
+    // if (ParamType==2)
+    // {
+    //     HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::Tutte(TargetVertPos,
+    //                                                             ConnectivityTriMesh,
+    //                                                             PatchCorners,TargetVertPosUV,
+    //                                                             true);
+    // }
+     Geo::UVMultiPatchParam<ScalarType>::MultiPatchParameters MPP;
+     MPP.ParamType=Geo::UVUtils<ScalarType>::UVArap;
+     MPP.border_size=0;
+     HasUVMapping= Geo::UVMultiPatchParam<ScalarType>::Parametrize(TargetVertPos,
+                                                                     ConnectivityTriMesh,
+                                                                     TargetVertPosUV,MPP);
 
     TriMeshBoxUV.Init(TargetVertPosUV);
     //std::cout<<"Done!"<<std::endl;
@@ -870,11 +883,18 @@ void Optimize()
     //    WriteOBJ("test_ref.obj",RefinedSolvedVertPos,RefinedConnectivityTriMesh);
 
     std::cout<<"Initializing Constraints"<<std::endl;
-    DevApprox.WeightBorderSmooth=4;
-    DevApprox.WeightSideAnchor=0.5;
-    DevApprox.BendingWeight=8;
-//    std::vector<Geo::Point3<ScalarType> > AnchorPos;
-//    GetAnchorPos(PatchM,AnchorPos);
+    // DevApprox.WeightBorderSmooth=4;
+    // DevApprox.WeightSideAnchor=0;
+    // DevApprox.BendingWeight=40; 
+    // //DevApprox.WeightSeamConstr=0;
+    // DevApprox.WeightFixedConstr=0;
+    // DevApprox.LaplacianWeight=1;
+    // DevApprox.PoximityWeight=1;
+    //DevApprox.DevelWeight=0;
+    //    WeightFixedConstr=10;
+    // std::vector<Geo::Point3<ScalarType> > AnchorPos;
+    // GetAnchorPos(PatchM,AnchorPos);
+    //PatchM.GetAllSidePos(AnchorPos);
     std::vector<Geo::Point3<ScalarType> > AnchorPos;
     DevApprox.Init(FixedPos,AnchorPos);
 
@@ -1665,9 +1685,98 @@ void SetRenderBar()
     }
     ImGui::Separator();
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "OPTIMIZE");
-    if (ImGui::Button("Optimize Developability"))
-        Optimize();
 
+    ImGui::SetNextItemWidth(80.0f);
+    float val0=DevApprox.ProximityWeight;
+    ImGui::InputFloat("Proximity", &val0);
+    DevApprox.ProximityWeight=val0;
+   // ImGui::InputDouble("Proximity", &DevApprox.ProximityWeight);//,0.01f, 1.0f, "%.2f");
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80.0f);
+    int ChoicevVert=2;
+    if (DevApprox.ProximityVert==DevelopableApproximation<ScalarType>::VTInternal)
+        ChoicevVert=0;
+    if (DevApprox.ProximityVert==DevelopableApproximation<ScalarType>::VTRuling)
+        ChoicevVert=1;
+    static const char* VertProxPar[] = { "Internal",
+                                          "Ruling",
+                                          "All"};
+    ImGui::Combo("Prox VType", &ChoicevVert, VertProxPar, IM_ARRAYSIZE(VertProxPar));
+
+    if (ChoicevVert==0)
+        DevApprox.ProximityVert=DevelopableApproximation<ScalarType>::VTInternal;
+    if (ChoicevVert==1)
+        DevApprox.ProximityVert=DevelopableApproximation<ScalarType>::VTRuling;
+    if (ChoicevVert==2)
+        DevApprox.ProximityVert=DevelopableApproximation<ScalarType>::VTAll;
+
+
+    ImGui::SetNextItemWidth(80.0f);
+    float val1=DevApprox.LaplacianWeight;
+    ImGui::InputFloat("Laplacian", &val1);
+    DevApprox.LaplacianWeight=val1;
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80.0f);
+    ChoicevVert=2;
+    if (DevApprox.LaplacianVert==DevelopableApproximation<ScalarType>::VTInternal)
+        ChoicevVert=0;
+    if (DevApprox.LaplacianVert==DevelopableApproximation<ScalarType>::VTRuling)
+        ChoicevVert=1;
+    static const char* VertLapPar[] = { "Internal",
+                                          "Ruling",
+                                          "All"};
+    ImGui::Combo("Laplacian VType", &ChoicevVert, VertLapPar, IM_ARRAYSIZE(VertLapPar));
+
+    if (ChoicevVert==0)
+        DevApprox.LaplacianVert=DevelopableApproximation<ScalarType>::VTInternal;
+    if (ChoicevVert==1)
+        DevApprox.LaplacianVert=DevelopableApproximation<ScalarType>::VTRuling;
+    if (ChoicevVert==2)
+        DevApprox.LaplacianVert=DevelopableApproximation<ScalarType>::VTAll;
+
+    float val2=DevApprox.DevelWeight;
+    ImGui::SetNextItemWidth(80.0f);
+    ImGui::InputFloat("Developability", &val2);
+    DevApprox.DevelWeight=val2;
+
+    float val3=DevApprox.WeightSeamConstr;
+    ImGui::SetNextItemWidth(80.0f);
+    ImGui::InputFloat("Seams", &val3);
+    DevApprox.WeightSeamConstr=val3;
+
+    float val4=DevApprox.WeightFixedConstr;
+    ImGui::SetNextItemWidth(80.0f);
+    ImGui::InputFloat("Corners", &val4);
+    DevApprox.WeightFixedConstr=val4;
+
+    float val5=DevApprox.WeightSideAnchor;
+    ImGui::SetNextItemWidth(80.0f);
+    ImGui::InputFloat("Anchor", &val5);
+    DevApprox.WeightSideAnchor=val5;
+
+    float val6=DevApprox.WeightBorderSmooth;
+    ImGui::SetNextItemWidth(80.0f);;
+    ImGui::InputFloat("Border Smooth", &val6);
+    DevApprox.WeightBorderSmooth=val6;
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80.0f);
+    ImGui::Checkbox("Bilaplacian", &DevApprox.BilaplacianBorder);
+
+    float val7=DevApprox.BendingSmoothWeight;
+    ImGui::SetNextItemWidth(80.0f);
+    ImGui::InputFloat("Bending Smooth", &val7);
+    DevApprox.BendingSmoothWeight=val7;
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80.0f);
+    ImGui::Checkbox("Adaptive Bend", &DevApprox.AdaptiveBend);
+
+    if (ImGui::Button("Optimize Developability"))
+    {
+        Optimize();
+        currMeshItem=1;
+    }
     if (ImGui::Button("Final Smooth"))
         FinalSmooth();
 

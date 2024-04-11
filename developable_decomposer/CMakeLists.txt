@@ -5,7 +5,7 @@ project(developable_decomposer)
 set(CMAKE_CXX_STANDARD 17)
 
 if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
+   set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
 endif()
 
 #set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Ofast")

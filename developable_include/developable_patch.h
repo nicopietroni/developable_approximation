@@ -1677,8 +1677,6 @@ public:
 
         FindBendingConstraints(VertPosUV,Faces,SelectedSeg,NewEdges,AvgQ,BendingConstr);
 
-
-
     }
 
     static void MakeConsistentAlongEdges(std::vector<Geo::Point3<ScalarType> > &VertPos,

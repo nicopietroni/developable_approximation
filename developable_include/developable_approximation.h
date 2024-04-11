@@ -21,7 +21,9 @@ class DevelopableApproximation
     typedef typename DevelopablePatch<ScalarType>::BendingConstr BendingConstrType;
 
 public:
+
     enum WeightType{WTUniform,WTCotangentTarget};
+    enum VertType{VTInternal,VTRuling,VTAll};
 
     //the input mesh
     std::vector<Geo::Point3<ScalarType > > &TargetVertPos;
@@ -33,17 +35,27 @@ public:
     //the box of the total mesh
     Geo::Box3<ScalarType> MeshBox;
 
-    ScalarType BendingWeight;
+    //keeping shape terms
     ScalarType LaplacianWeight;
-    ScalarType PoximityWeight;
+    VertType LaplacianVert;
+
+    ScalarType ProximityWeight;
+    VertType ProximityVert;
+
+    //developability weight
     ScalarType DevelWeight;
+
+    //fixing terms
+    ScalarType WeightSideAnchor;
     ScalarType WeightSeamConstr;
     ScalarType WeightFixedConstr;
-    ScalarType WeightBorderSmooth;
-    ScalarType WeightSideAnchor;
-    bool Bilaplacian;
-    bool AdaptiveBend;
 
+    //smoothing terms
+    ScalarType WeightBorderSmooth;
+    bool BilaplacianBorder;
+    ScalarType BendingSmoothWeight;
+    bool AdaptiveBend;  
+    
 private:
 
     std::vector<bool> HasDevelopConstr;
@@ -159,12 +171,13 @@ private:
                 }
                 continue;
             }
-            if (!HasDevelopConstr[i])continue;
+            if ((ProximityVert==VTInternal)&&(HasDevelopConstr[i]))continue;
+            if ((ProximityVert==VTRuling)&&(!HasDevelopConstr[i]))continue;
             for (size_t j=0;j<3;j++)
             {
                 Geo::LinearConstraint<ScalarType> Constr;
                 Constr.RHSide=TargetVertPos[i].V(j);
-                Constr.Weight=PoximityWeight;
+                Constr.Weight=ProximityWeight;
                 Geo::VarTerm<ScalarType> Var(i,j,1);
                 Constr.LHSide.push_back(Var);
                 LinConstr.push_back(Constr);
@@ -182,13 +195,11 @@ private:
         Geo::FindLaplaciaDataForMesh<ScalarType>(TargetVertPos,ConnectivityMesh,Kernel,
                                                  Laplacian,Weights,MT_Triangle,true);
 
-        //        WriteOBJ("test.obj",TargetVertPos,ConnectivityMesh);
-        //        exit(0);
-        //        if (!OriginalLapl)
-        //            Geo::RemoveLaplacianAlongNormal(TargetVertPos,ConnectivityMesh,Laplacian);
-
+       
         for (size_t i=0;i<TargetVertPos.size();i++)
         {
+            if ((LaplacianVert==VTInternal)&&(HasDevelopConstr[i]))continue;
+            if ((LaplacianVert==VTRuling)&&(!HasDevelopConstr[i]))continue;
             //if (HasDevelopConstr[i])continue;
 
             for (size_t k=0;k<3;k++)
@@ -205,9 +216,14 @@ private:
                 {
                     int IndexVarNeigh=Kernel[IndexVar][n];
                     ScalarType NeighW=Weights[i][n];
-                    //                    Geo::Point3<ScalarType> CurrLap=Laplacian[i][n];
-                    //                    Constr.RHSide+=(CurrLap.V(Comp)*NeighW);
-                    Constr.RHSide=0;
+                    // if (isnan(NeighW)||(isinf(NeighW)))
+                    // {
+                    //     std::cout<<"Error Laplacian Weight"<<std::endl;
+                    //     exit(0);
+                    // }
+                                       Geo::Point3<ScalarType> CurrLap=Laplacian[i][n];
+                                       Constr.RHSide+=(CurrLap.V(Comp)*NeighW);
+                    //Constr.RHSide=0;
 
                     Geo::VarTerm<ScalarType> Var(IndexVarNeigh,Comp,-NeighW);
                     Constr.LHSide.push_back(Var);
@@ -289,7 +305,7 @@ private:
 
     void AddBoundarySmoothConstr(const std::vector<Geo::Point3<ScalarType>> &FixedPos)
     {
-        if (Bilaplacian)
+        if (BilaplacianBorder)
         {
             std::set<Geo::Point3<ScalarType> > FixedPosSet(FixedPos.begin(),FixedPos.end());
             std::vector<std::vector<int > > BorderVIdx;
@@ -434,9 +450,9 @@ private:
             {
                 Geo::LinearConstraint<ScalarType> Constr;
                 if (AdaptiveBend)
-                    Constr.Weight=BendingWeight*BendingConstr[i].Weight;
+                    Constr.Weight=BendingSmoothWeight*BendingConstr[i].Weight;
                 else
-                    Constr.Weight=BendingWeight;
+                    Constr.Weight=BendingSmoothWeight;
 
                 Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0E1,c,-l1));
                 Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1E1,c,-(1-l1)));
@@ -471,10 +487,30 @@ private:
 
 public:
 
+    bool CheckLinearConstr()
+    {
+        for (size_t i=0;i<LinConstr.size();i++)
+        {
+            if (std::isnan(LinConstr[i].RHSide))return false;
+            if (std::isnan(LinConstr[i].Weight))return false;
+            for (size_t j=0;j<LinConstr[i].LHSide.size();j++)
+            {
+                if (LinConstr[i].LHSide[j].IndexVar<0)return false;
+                if (LinConstr[i].LHSide[j].IndexCoord<0)return false;
+                if (LinConstr[i].LHSide[j].IndexCoord>2)return false;
+                if (std::isnan(LinConstr[i].LHSide[j].W))return false;
+            }
+        }
+        return true;
+    }
+
     void Solve()
     {
         //std::cout<<"Total Lin Constr:"<<LinConstr.size()<<std::endl;
         Geo::LinearConstraintLeastSQSolver<ScalarType> LinSqSolver;
+        if (!CheckLinearConstr())
+        {std::cout<<"Error Nan Solve 0!!!!"<<std::endl;exit(0);}
+
         LinSqSolver.Init(LinConstr);
         std::vector<ScalarType> Solution;
         LinSqSolver.Solve(Solution);
@@ -488,6 +524,9 @@ public:
             ScalarType ValX=Solution[IndexX];
             ScalarType ValY=Solution[IndexY];
             ScalarType ValZ=Solution[IndexZ];
+            if (std::isnan(ValX)){std::cout<<"Error Nan Solve !!!!"<<i<<std::endl;exit(0);}
+            if (std::isnan(ValY)){std::cout<<"Error Nan Solve !!!!"<<i<<std::endl;exit(0);}
+            if (std::isnan(ValZ)){std::cout<<"Error Nan Solve !!!!"<<i<<std::endl;exit(0);}
             SolvedVertPos[i]=Geo::Point3<ScalarType >(ValX,ValY,ValZ);
         }
     }
@@ -502,20 +541,34 @@ public:
         if (DevelWeight>0)
             AddDevelopConstraints();
 
-        if (PoximityWeight>0)
+        if (ProximityWeight>0)
             AddProximityConstraints(ToFixPos,AnchorPos);
+
 
         if (WeightSeamConstr>0)
             AddSeamConstraints();
 
+        for (size_t i=0;i<LinConstr.size();i++)
+        {
+            if (LinConstr[i].hasNaNInf())
+            {std::cout<<"Error on LinConstrs 0"<<std::endl;exit(0);}
+        }
+
         if (LaplacianWeight>0)
             AddLaplacianConstraints();
+
+        for (size_t i=0;i<LinConstr.size();i++)
+        {
+            if (LinConstr[i].hasNaNInf())
+            {std::cout<<"Error on LinConstrs 1"<<std::endl;exit(0);}
+        }
 
         if (WeightBorderSmooth>0)
             AddBoundarySmoothConstr(ToFixPos);//BoundaryPos);
 
-        if (BendingWeight>0)
+        if (BendingSmoothWeight>0)
             AddBendingConstr();
+
     }
 
     //    void FinalSmooth()
@@ -1060,16 +1113,37 @@ public:
         DevelopEdges(_DevelopEdges),
         BendingConstr(_BendingConstr)
     {
-        Bilaplacian=true;
-        BendingWeight=0;//4;
-        LaplacianWeight=0.1;//0.001;
-        PoximityWeight=0.1;//0.001;
-        WeightBorderSmooth=0;//0.001;
-        WeightSideAnchor=0;
+        // BilaplacianBorder=true;
+        // BendingWeight=0;//4;
+        // LaplacianWeight=1;///0.1;//0.001;
+        // PoximityWeight=1;//0.1;//0.001;
+        // WeightBorderSmooth=0;//0.001;
+        // WeightSideAnchor=0;
+        // DevelWeight=1000000;
+        // WeightSeamConstr=100;
+        // WeightFixedConstr=0;//10;
+        // AdaptiveBend=true;
+
+        //keeping shape terms
+        LaplacianWeight=1;
+        LaplacianVert=VTAll;
+
+        ProximityWeight=1;
+        ProximityVert=VTRuling;
+
+        //developability weight
         DevelWeight=1000000;
+
+        //fixing terms
+        WeightSideAnchor=0;//0.5;
         WeightSeamConstr=100;
-        WeightFixedConstr=10;
-        AdaptiveBend=true;
+        WeightFixedConstr=0;//10;
+
+        //smoothing terms
+        WeightBorderSmooth=2;
+        BilaplacianBorder=true;
+        BendingSmoothWeight=4;
+        AdaptiveBend=true; 
     }
 };
 #endif
