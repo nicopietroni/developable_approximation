@@ -5,9 +5,9 @@ list(PREPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 # Set the C++ standard to C++17
 set(CMAKE_CXX_STANDARD 17)
 
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
-endif()
+#if(NOT CMAKE_BUILD_TYPE)
+#    set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Build type" FORCE)
+#endif()
 
 set(IMGUI_DIR "/Users/134750/Desktop/imgui/" CACHE INTERNAL "")
 set(GLEWPATH "/Users/134750/Desktop/code/lib/glew" CACHE INTERNAL "")
@@ -15,8 +15,9 @@ set(TRACEFIELD_DIR = "../../TracingFieldLib/include" CACHE INTERNAL "")
 set(EIGENPATH  = "../../TracingFieldLib/external_lib/eigen-3.4.0/" CACHE INTERNAL "")
 set(IGLLIB  = "../../TracingFieldLib/external_lib/libigl/include/" CACHE INTERNAL "")
 set(TRIANGLEPATH  = "../developable_decomposer/external/triangle/" CACHE INTERNAL "")
+set(DIRECTIONALPATH  = "../../TracingFieldLib/external_lib/Directional/include/" CACHE INTERNAL "")
 
-set(GUROBI_OPT ON)
+set(GUROBI_OPT OFF)
 
 if(GUROBI_OPT)
 set(GUROBI_PATH  = "/Library/gurobi951/macos_universal2/" CACHE INTERNAL "")
@@ -25,6 +26,7 @@ set(GUROBI_LIB          = gurobi95)
 include_directories(${GUROBI_PATH})
 endif()
 
+include_directories(${DIRECTIONALPATH})
 include_directories(${TRACEFIELD_DIR})
 include_directories(${IMGUI_DIR})
 include_directories(${IMGUI_DIR}/backends)

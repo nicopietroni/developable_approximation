@@ -153,18 +153,18 @@ public:
         assert(IndexPatch<PatchM.NumPatches());
         assert(RefDevStep>0);
 
-        if (writeDebug)
-        {
-            std::cout<<std::endl<<std::endl;
-            std::cout<<"*** Updating Patch "<<IndexPatch<<std::endl;
-            std::cout<<"current allocated Size "<<DData.PerPatchHasParam.size()<<std::endl;
+        // if (writeDebug)
+        // {
+        //     std::cout<<std::endl<<std::endl;
+        //     std::cout<<"*** Updating Patch "<<IndexPatch<<std::endl;
+        //     std::cout<<"current allocated Size "<<DData.PerPatchHasParam.size()<<std::endl;
 
-            std::cout<<"--------"<<std::endl;
-            for (size_t i=0;i<DData.PerPatchHasParam.size();i++)
-            {
-                std::cout<<"*** 0-Has Param  "<<DData.PerPatchHasParam[i]<<" Empty "<<PatchM.isEmpty(i)<<std::endl;
-            }
-        }
+        //     std::cout<<"--------"<<std::endl;
+        //     for (size_t i=0;i<DData.PerPatchHasParam.size();i++)
+        //     {
+        //         std::cout<<"*** 0-Has Param  "<<DData.PerPatchHasParam[i]<<" Empty "<<PatchM.isEmpty(i)<<std::endl;
+        //     }
+        // }
 
         //allocate if needed
         if (IndexPatch>=DData.PerPatchHasParam.size())
@@ -176,14 +176,14 @@ public:
             DData.PerPatchHasParam.resize(IndexPatch+1,false);
             DData.PerPatchBendingConstr.resize(IndexPatch+1);
         }
-        if (writeDebug)
-        {
-            std::cout<<"--------"<<std::endl;
-            for (size_t i=0;i<DData.PerPatchHasParam.size();i++)
-            {
-                std::cout<<"*** 1-Has Param  "<<DData.PerPatchHasParam[i]<<" Empty "<<PatchM.isEmpty(i)<<std::endl;
-            }
-        }
+        // if (writeDebug)
+        // {
+        //     std::cout<<"--------"<<std::endl;
+        //     for (size_t i=0;i<DData.PerPatchHasParam.size();i++)
+        //     {
+        //         std::cout<<"*** 1-Has Param  "<<DData.PerPatchHasParam[i]<<" Empty "<<PatchM.isEmpty(i)<<std::endl;
+        //     }
+        // }
         //can't be parametrized in that case
         if (
                 (!PatchM.isDiskLike(IndexPatch))||
@@ -246,6 +246,7 @@ public:
             std::cout<<"--------"<<std::endl;
             for (size_t i=0;i<DData.PerPatchHasParam.size();i++)
             {
+                if (PatchM.isEmpty(i))continue;
                 std::cout<<"*** 2-Has Param  "<<DData.PerPatchHasParam[i]<<" Empty "<<PatchM.isEmpty(i)<<std::endl;
             }
         }
@@ -358,6 +359,8 @@ public:
 
     bool UpdateGlobalData(const Geo::PatchManaging<ScalarType> &PatchM)override
     {
+        //UpdateAllPatches(PatchM);
+        
         if (writeDebug)
             std::cout<<"UPDATING GLOBAL DATA"<<std::endl;
 
@@ -413,6 +416,7 @@ public:
             std::cout<<"--------"<<std::endl;
             for (size_t i=0;i<DData.PerPatchHasParam.size();i++)
             {
+                if (PatchM.isEmpty(i))continue;
                 std::cout<<"*** G-Has Param  "<<DData.PerPatchHasParam[i]<<" Empty "<<PatchM.isEmpty(i)<<std::endl;
             }
         }
@@ -485,6 +489,7 @@ public:
         DData.SolvedBendingConstr.clear();
         for (size_t c=0;c<DData.PerPatchBendingConstr.size();c++)
         {
+            if (PatchM.isEmpty(c))continue;
             for (size_t i=0;i<DData.PerPatchBendingConstr[c].size();i++)
             {
                 BendingConstrType NewConstr=DData.PerPatchBendingConstr[c][i];
@@ -503,6 +508,8 @@ public:
         if (writeDebug)
             std::cout<<"solving"<<std::endl;
 
+        //WriteOBJ("Init_Refined.obj",DData.RefinedTargetPos3D,DData.RefinedFaces);
+
         //initialize solver
         DevelopableApproximation<ScalarType> DevApprox(DData.RefinedTargetPos3D,
                                                        DData.RefinedSolvedPos3D,
@@ -518,15 +525,17 @@ public:
         GetAnchorPos(PatchM,AnchorPos);
 
         ScalarType OldBorderSM=DevApprox.WeightBorderSmooth;
-        ScalarType OldBendingWeight=DevApprox.BendingWeight;
+        ScalarType OldBendingWeight=DevApprox.BendingSmoothWeight;//BendingWeight;
         bool OldAdaptiveBend=DevApprox.AdaptiveBend;
 
         if (final_smooth)
         {
             DevApprox.WeightBorderSmooth=final_smooth_BorderSmooth;//0.5;
-            DevApprox.BendingWeight=final_smooth_BendingWeight;//2;
+            //DevApprox.BendingWeight=final_smooth_BendingWeight;//2;
+            DevApprox.BendingSmoothWeight=final_smooth_BendingWeight;//2;
             DevApprox.WeightSideAnchor=final_smoot_AnchorPointsWeight;
-            DevApprox.Bilaplacian=bilaplacian;
+            //DevApprox.Bilaplacian=bilaplacian;
+            DevApprox.BilaplacianBorder=bilaplacian;
             DevApprox.AdaptiveBend=AdaptiveBend;
             //DevApprox.DevelWeight=1000000;
         }
@@ -545,7 +554,8 @@ public:
 
         if (final_smooth)
         {
-            DevApprox.BendingWeight=OldBendingWeight;
+            //DevApprox.BendingWeight=OldBendingWeight;
+            DevApprox.BendingSmoothWeight=OldBendingWeight;
             DevApprox.WeightBorderSmooth=OldBorderSM;
             DevApprox.AdaptiveBend=OldAdaptiveBend;
             std::cout<<"Smoothing all"<<std::endl;
@@ -600,6 +610,7 @@ public:
         if (writeDebug)
             std::cout<<"DONE"<<std::endl;
 
+        //WriteOBJ("Final_OPT.obj",SolvedPos3D,Faces);
         return true;
     }
 
@@ -718,6 +729,13 @@ public:
         RefDevStep=_RefDevStep;
         //MaxSides=_MaxSides;
     }
+    
+    void Reallocate()
+    {
+        //std::cout<<"Max Err "<<MaxErr<<std::endl;
+        DData.SolvedVertDistances=std::vector<ScalarType>(SolvedPos3D.size(),MaxErr*2);
+        DData.SolvedFaceDistances=std::vector<ScalarType>(Faces.size(),MaxErr*2);
+    }
 
     DevelopabilityCondition(std::vector<Geo::Point3<ScalarType> > &_SolvedPos3D,
                             std::vector<Field::CrossF<ScalarType> > &_VertCurv,
@@ -730,11 +748,11 @@ public:
     {
         MaxErr=-1;
         RefDevStep=-1;
-        DData.SolvedVertDistances=std::vector<ScalarType>(SolvedPos3D.size(),MaxErr);
-        DData.SolvedFaceDistances=std::vector<ScalarType>(Faces.size(),MaxErr);
+        DData.SolvedVertDistances=std::vector<ScalarType>(SolvedPos3D.size(),MaxErr*2);
+        DData.SolvedFaceDistances=std::vector<ScalarType>(Faces.size(),MaxErr*2);
         writeDebug=false;
         final_smooth=false;
-        make_border_consistent=false;
+        make_border_consistent=true;//false
         final_smooth_BorderSmooth=2;
         final_smooth_BendingWeight=4.0;
         final_smoot_AnchorPointsWeight=0.5;
