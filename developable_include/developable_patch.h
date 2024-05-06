@@ -21,6 +21,7 @@
 #include "IO/io_obj.h"
 #include "stochastic_ruling_sampler.h"
 //#include "boundary_align_ruling_sampler.h"
+#include "general_functions_ruling_sampler.h"
 #include "boundary_distance_field_ruling_sampler.h"
 
 // #define USE_GUROBI
@@ -473,11 +474,11 @@ class DevelopablePatch
     // }
 
 public:
-    typedef enum SampleType
-    {
-        STStochastic,
-        STBBorderDist
-    };
+    // typedef enum SampleType
+    // {
+    //     STStochastic,
+    //     STBBorderDist
+    // };
 
     // static void SplitSegBoundary(const std::vector<Geo::Point2<ScalarType>> &VertPosUV,
     //                              const std::vector<std::vector<int>> &Faces,
@@ -678,7 +679,7 @@ public:
                                 const ScalarType StepSize,
                                 std::vector<std::vector<Geo::Segment2<ScalarType>>> &SegmentsSide,
                                 std::vector<std::vector<Geo::Segment2<ScalarType>>> &SegmentsGroups,
-                                SampleType SType = STBBorderDist)
+                                SampleType SType)
     {
         assert(CornersIDX.size() > 2); // need to be adressed later
         SegmentsGroups.clear();
@@ -1074,6 +1075,7 @@ public:
                                        const ScalarType StepSize,
                                        // PriorityType PType,
                                        std::vector<Geo::Segment2<ScalarType>> &SelectedSeg,
+                                       SampleType SType,
                                        bool printDBG = false)
     {
         SelectedSeg.clear();
@@ -1099,7 +1101,7 @@ public:
         if (CornersIDX.size() > 2)
         {
             // std::cout<<"C"<<std::endl;
-            SampleSegGroups(VertPosUV, Faces, CornersIDX, StepSize, SegmentsSide, SegmentsGroups);
+            SampleSegGroups(VertPosUV, Faces, CornersIDX, StepSize, SegmentsSide, SegmentsGroups,SType);
         }
 
         // then check the priority for each group
@@ -1644,6 +1646,7 @@ public:
                             const ScalarType StepSize,
                             std::vector<std::pair<int, int>> &NewEdges,
                             std::vector<BendingConstr> &BendingConstr,
+                            SampleType SType,
                             bool printDBG = false,
                             bool globalSolv = false) /*,
                                RefineMode RFMode=RFSide,
@@ -1663,7 +1666,7 @@ public:
         if (!globalSolv)
         {
             SampleSegByInterpolate(VertPos3D, VertPosUV, Faces, CrossUV,
-                                   CornersIDX, StepSize, SelectedSeg, printDBG);
+                                   CornersIDX, StepSize, SelectedSeg, SType,printDBG);
         }
         else
         {
@@ -1699,7 +1702,9 @@ public:
     {
 
         // WriteOBJ("test0.obj",VertPos,Faces);
-
+        // ScalarType delta = std::numeric_limits<ScalarType>::epsilon() * 2;
+        // ClusterCloseVert(VertPos,Faces,delta);
+        //  WriteOBJ("test0.obj",VertPos,Faces);
         bool inserted = false;
         do
         {
@@ -1739,6 +1744,8 @@ public:
                     curr_s.Sort();
                     if (curr_s.P(0) == CurrP)
                         continue;
+                    if ((curr_s.P(0)-CurrP).Norm()<DistThr)continue;
+                    if ((curr_s.P(1)-CurrP).Norm()<DistThr)continue;
                     if (curr_s.P(1) == CurrP)
                         continue;
                     ScalarType currD = Geo::Distance(curr_s, CurrP);
@@ -1789,11 +1796,12 @@ public:
                 if (!do_split)
                     continue;
                 inserted = true;
-                // std::cout<<"Splitting"<<std::endl;
+                
                 RefineMesh<ScalarType>::SplitTriangleFace(VertPos, PosUV, Faces,
                                                           i, to_split, Interp3D,
                                                           InterpUV, MarkedE);
             }
+            //std::cout<<"SplitteD"<<std::endl;
             // RemoveDuplicatedVert<ScalarType>(VertPosMerged,FacesMerged);
         } while (inserted);
         // WriteOBJ("test1.obj",VertPos,Faces);

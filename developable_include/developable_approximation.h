@@ -490,7 +490,7 @@ private:
     void AddProximityConstraints(const std::vector<int> &IndexV,
                                  std::vector<Geo::Point3<ScalarType> > &TargetP)
     {
-      std::cout<<"ADDING "<<IndexV.size()<<" constr "<<std::endl;
+      //std::cout<<"ADDING "<<IndexV.size()<<" constr "<<std::endl;
       for (size_t i=0;i<IndexV.size();i++)
         { 
             for (size_t j=0;j<3;j++)

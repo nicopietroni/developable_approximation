@@ -79,6 +79,8 @@ public:
     std::vector<Geo::Point3<ScalarType> > SolvedPos3DOld;
     std::vector<std::vector<int> > FacesOld;
 
+    SampleType SType;
+
     virtual void SaveStatus()override
     {
         DDataOld=DData;
@@ -303,7 +305,7 @@ public:
                                                   CurrPatchCorners,
                                                   RefDevStep,
                                                   DData.PerPatchDevelopabilityEdges[IndexPatch],
-                                                  DData.PerPatchBendingConstr[IndexPatch]);
+                                                  DData.PerPatchBendingConstr[IndexPatch],SType);
 
          
     }
@@ -433,8 +435,11 @@ public:
 
         if (make_border_consistent)
         {
+            //std::cout<<"MAKE CONSISTENT"<<std::endl;
+            //WriteOBJ("test.obj",DData.RefinedTargetPos3D,DData.RefinedFaces);
             DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(DData.RefinedTargetPos3D,DData.RefinedFaces);
             DData.RefinedSolvedPos3D=DData.RefinedTargetPos3D;
+            //std::cout<<"MODE WITH CONSISTENT"<<std::endl;
         }
 
         //then map the developabilty constraints
@@ -539,8 +544,10 @@ public:
             DevApprox.AdaptiveBend=AdaptiveBend;
             //DevApprox.DevelWeight=1000000;
         }
-       
-        DevApprox.Init(ToFixPos,AnchorPos);
+
+        std::vector<int > BoundIdx;
+        std::vector<Geo::Point3<ScalarType> > BoundPos;
+        DevApprox.Init(ToFixPos,AnchorPos,BoundIdx,BoundPos);
         // bool isOK=DevApprox.CheckLinearConstr();
         // if (!isOK){std::cout<<"Error LIN CONSTR !!!!"<<std::endl;exit(0);}
 
@@ -763,6 +770,7 @@ public:
         ParamType=Geo::UVUtils<ScalarType>::UVArap;
         //MaxSides=5;
         //finalFlatten=false;
+        SType= STStochastic;
     }
 };
 

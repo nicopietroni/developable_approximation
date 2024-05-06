@@ -12,6 +12,13 @@
 #include "general_functions_ruling_sampler.h"
 
 #define MIN_STEPS 3
+
+typedef enum SampleType
+{
+    STStochastic,
+    STBBorderDist
+};
+
 template <class ScalarType>
 class BDistanceRulingSampler
 {
@@ -157,13 +164,13 @@ class BDistanceRulingSampler
         auto MaxEl = std::max_element(CombinedDist.begin(),
                                       CombinedDist.end());
 
-        //ScalarType StepVal = 0.999 * (*MaxEl) / IntervalNum;
+        // ScalarType StepVal = 0.999 * (*MaxEl) / IntervalNum;
         ScalarType StepVal = (*MaxEl) / IntervalNum;
 
-        ScalarType Step0=StepVal*0.5;
+        ScalarType Step0 = StepVal * 0.5;
         for (size_t i = 0; i < IntervalNum; i++)
         {
-            ScalarType CurrVal = Step0+StepVal * i;
+            ScalarType CurrVal = Step0 + StepVal * i;
             std::vector<Geo::Point2<ScalarType>> InterpPos;
             bool found = SampleAtValue(UVSeq, CombinedDist, CurrVal, InterpPos);
             if (found)
@@ -274,9 +281,8 @@ class BDistanceRulingSampler
             Interp.push_back(InterpVal);
         }
     }
-    
-public:
 
+public:
     static bool DeriveSegments(const std::vector<Geo::Point2<ScalarType>> &VertPosUV,
                                const std::vector<std::vector<int>> &Faces,
                                const std::vector<int> &CornerIDX,
@@ -285,12 +291,12 @@ public:
                                const ScalarType TargetStepSize,
                                std::vector<Geo::Segment2<ScalarType>> &SampledSeg)
     {
-        //int smooth_steps = 10;
+        // int smooth_steps = 10;
 
         if (CornerIDX.size() == 3)
         {
             Geo::Point2<ScalarType> Dir0 = VertPosUV[SegCorn0.first] - VertPosUV[SegCorn0.second];
-            RulingFunctions<ScalarType>::SampleParallelAtDir(VertPosUV,Faces,TargetStepSize,Dir0,SampledSeg);
+            RulingFunctions<ScalarType>::SampleParallelAtDir(VertPosUV, Faces, TargetStepSize, Dir0, SampledSeg);
             return true;
         }
         // if (CornerIDX.size() < 3)
@@ -341,7 +347,7 @@ public:
 
         // Smooth(CombinedDist0,smooth_steps);
         // makeMonotone(CombinedDist0, true);
-        //ProcessDistanceVect(CombinedDist0, smooth_steps, true);
+        // ProcessDistanceVect(CombinedDist0, smooth_steps, true);
         CombinedDist0[0] = 0;
         CombinedDist0.back() = 1;
 
@@ -359,7 +365,7 @@ public:
         std::vector<ScalarType> CombinedDist1;
         CombineDistances(DistSeq1_0, DistSeq1_1, CombinedDist1);
         NormalizeDistances(CombinedDist1);
-        //ProcessDistanceVect(CombinedDist1, smooth_steps, true);
+        // ProcessDistanceVect(CombinedDist1, smooth_steps, true);
         CombinedDist1[0] = 0;
         CombinedDist1.back() = 1;
 
@@ -413,23 +419,23 @@ public:
             SampledSeg.push_back(Geo::Segment2<ScalarType>(P0, P1));
         }
 
-        //sample outside boundaries
-        Geo::Segment2<ScalarType> S0(VertPosUV[SegCorn0.first],VertPosUV[SegCorn0.second]);
-        Geo::Segment2<ScalarType> S1(VertPosUV[SegCorn1.first],VertPosUV[SegCorn1.second]);
+        // sample outside boundaries
+        Geo::Segment2<ScalarType> S0(VertPosUV[SegCorn0.first], VertPosUV[SegCorn0.second]);
+        Geo::Segment2<ScalarType> S1(VertPosUV[SegCorn1.first], VertPosUV[SegCorn1.second]);
 
-        std::vector<Geo::Segment2<ScalarType> > SideSeg0;
-        RulingFunctions<ScalarType>::SampleParallelFromSeg(VertPosUV,Faces,TargetStepSize,S0,SideSeg0);
+        std::vector<Geo::Segment2<ScalarType>> SideSeg0;
+        RulingFunctions<ScalarType>::SampleParallelFromSeg(VertPosUV, Faces, TargetStepSize, S0, SideSeg0);
 
-        std::vector<Geo::Segment2<ScalarType> >  SideSeg1;
-        RulingFunctions<ScalarType>::SampleParallelFromSeg(VertPosUV,Faces,TargetStepSize,S1,SideSeg1);
+        std::vector<Geo::Segment2<ScalarType>> SideSeg1;
+        RulingFunctions<ScalarType>::SampleParallelFromSeg(VertPosUV, Faces, TargetStepSize, S1, SideSeg1);
 
-        //dont add the first one because already sampled
-        SampledSeg.insert(SampledSeg.end(),SideSeg0.begin(),SideSeg0.end());
-        SampledSeg.insert(SampledSeg.end(),SideSeg1.begin(),SideSeg1.end());
-        
-        RulingFunctions<ScalarType>::SplitSegBoundary(VertPosUV,Faces,SampledSeg);
+        // dont add the first one because already sampled
+        SampledSeg.insert(SampledSeg.end(), SideSeg0.begin(), SideSeg0.end());
+        SampledSeg.insert(SampledSeg.end(), SideSeg1.begin(), SideSeg1.end());
+
+        RulingFunctions<ScalarType>::SplitSegBoundary(VertPosUV, Faces, SampledSeg);
         RulingFunctions<ScalarType>::RemoveAllIntersecting(SampledSeg);
-        
+
         return true;
     }
 };
