@@ -51,6 +51,9 @@ public:
     DevelopCondidionData<ScalarType> DData;
 
     std::vector<Geo::Point3<ScalarType> > &SolvedPos3D;
+    std::vector<Geo::Point3<ScalarType>> TargetPos3D;
+    std::set<std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > > TargetFeatures3D;
+
     std::vector<std::vector<int> > &Faces;
     std::vector<Field::CrossF<ScalarType> > &VertCurv;
     std::vector<Field::CrossF<ScalarType> > &FaceCurv;
@@ -59,18 +62,24 @@ public:
     ScalarType RefDevStep;
      
     //ScalarType Percentile;
-    bool writeDebug;
     bool final_smooth;
     bool final_reproject;
     bool make_border_consistent;
-    bool bilaplacian;
-    bool AdaptiveBend;
-    bool saveDbg=false;
 
+    bool opt_bilaplacian;
+    bool opt_AdaptiveBend;
+    ScalarType opt_smooth_BorderSmooth;
+    ScalarType opt_smooth_BendingWeight;
+    ScalarType opt_smoot_AnchorPointsWeight;
+
+    bool final_bilaplacian;
+    bool final_AdaptiveBend;
     ScalarType final_smooth_BorderSmooth;
     ScalarType final_smooth_BendingWeight;
     ScalarType final_smoot_AnchorPointsWeight;
 
+    bool writeDebug;
+    bool saveDbg=false;
     typename Geo::UVUtils<ScalarType>::UVType ParamType;
     //int MaxSides;
 
@@ -80,6 +89,12 @@ public:
     std::vector<std::vector<int> > FacesOld;
 
     SampleType SType;
+
+
+    // void GetSolvedTOOriginal(std::vector<int> &SolvedToOriginal)
+    // {
+
+    // }
 
     virtual void SaveStatus()override
     {
@@ -147,6 +162,20 @@ public:
         DData.PerPatchDevelopabilityEdges=New_PerPatchDevelopabilityEdges;
         DData.PerPatchBendingConstr=New_PerPatchBendingConstr;
 
+    }
+
+    void UpdateSubPatchPosFrom(Geo::PatchManaging<ScalarType> &PatchM,
+                               const std::vector<Geo::Point3<ScalarType> > &NewVertPos)
+    {
+        for (size_t i=0;i<PatchM.NumPatches();i++)
+        {
+            if (PatchM.isEmpty(i))continue;
+            for (size_t j=0;j<PatchM.PData.SubPatchVertToOriginal[i].size();j++)
+            {
+                int IndexVOrig=PatchM.PData.SubPatchVertToOriginal[i][j];
+                PatchM.PData.SubPatchVertPos[i][j]=NewVertPos[IndexVOrig];
+            }
+        }
     }
 
     void UpdatePatchData(const Geo::PatchManaging<ScalarType> &PatchM,
@@ -375,6 +404,17 @@ public:
 
         PatchM.ComposeMeshFromPatches(SolvedPos3D,Faces);
 
+        //SolvedToOriginal.clear();
+        // std::map<Geo::Point3<ScalarType>,int> VertIdx;
+        // for (size_t i=0;i<VertPos.size();i++)
+        //     VertIdx[VertPos[i]]=i;
+        // for (size_t i=0;i<SolvedPos3D.size();i++)
+        // {
+        //     assert(VertIdx.count(SolvedPos3D[i])>0);
+        //     int IndexV=VertIdx[SolvedPos3D[i]];
+        //     SolvedToOriginal.push_back(IndexV);
+        // }
+
         DData.RefinedTargetPos3D.clear();
         DData.RefinedSolvedPos3D.clear();
         DData.RefinedFaces.clear();
@@ -529,9 +569,9 @@ public:
         std::vector<Geo::Point3<ScalarType> > AnchorPos;
         GetAnchorPos(PatchM,AnchorPos);
 
-        ScalarType OldBorderSM=DevApprox.WeightBorderSmooth;
-        ScalarType OldBendingWeight=DevApprox.BendingSmoothWeight;//BendingWeight;
-        bool OldAdaptiveBend=DevApprox.AdaptiveBend;
+        // ScalarType OldBorderSM=DevApprox.WeightBorderSmooth;
+        // ScalarType OldBendingWeight=DevApprox.BendingSmoothWeight;//BendingWeight;
+        // bool OldAdaptiveBend=DevApprox.AdaptiveBend;
 
         if (final_smooth)
         {
@@ -540,11 +580,18 @@ public:
             DevApprox.BendingSmoothWeight=final_smooth_BendingWeight;//2;
             DevApprox.WeightSideAnchor=final_smoot_AnchorPointsWeight;
             //DevApprox.Bilaplacian=bilaplacian;
-            DevApprox.BilaplacianBorder=bilaplacian;
-            DevApprox.AdaptiveBend=AdaptiveBend;
+            DevApprox.BilaplacianBorder=final_bilaplacian;
+            DevApprox.AdaptiveBend=final_AdaptiveBend;
             //DevApprox.DevelWeight=1000000;
         }
-
+        else
+        {
+            DevApprox.BilaplacianBorder=opt_bilaplacian;
+            DevApprox.AdaptiveBend=opt_AdaptiveBend;
+            DevApprox.WeightBorderSmooth=opt_smooth_BorderSmooth;
+            DevApprox.BendingSmoothWeight=opt_smooth_BendingWeight;
+            DevApprox.WeightSideAnchor=opt_smoot_AnchorPointsWeight;
+        }
         std::vector<int > BoundIdx;
         std::vector<Geo::Point3<ScalarType> > BoundPos;
         DevApprox.Init(ToFixPos,AnchorPos,BoundIdx,BoundPos);
@@ -562,9 +609,9 @@ public:
         if (final_smooth)
         {
             //DevApprox.BendingWeight=OldBendingWeight;
-            DevApprox.BendingSmoothWeight=OldBendingWeight;
-            DevApprox.WeightBorderSmooth=OldBorderSM;
-            DevApprox.AdaptiveBend=OldAdaptiveBend;
+            // DevApprox.BendingSmoothWeight=OldBendingWeight;
+            // DevApprox.WeightBorderSmooth=OldBorderSM;
+            // DevApprox.AdaptiveBend=OldAdaptiveBend;
             std::cout<<"Smoothing all"<<std::endl;
             if (final_reproject)
                 DevApprox.FinalReproject();
@@ -579,8 +626,21 @@ public:
             PosToIDX[DData.RefinedTargetPos3D[i]]=i;
 
         //save old positions
-        std::vector<Geo::Point3<ScalarType> > TargetPos=SolvedPos3D;
-
+        //std::vector<Geo::Point3<ScalarType> > TargetPos=SolvedPos3D;
+        TargetPos3D=SolvedPos3D;
+        std::vector<std::pair<int,int> > BorderE;
+        Geo::getBorderEdges(Faces,BorderE);
+        TargetFeatures3D.clear();
+        for (size_t i=0;i<BorderE.size();i++)
+        {
+            int IndexV0=BorderE[i].first;
+            int IndexV1=BorderE[i].second;
+            Geo::Point3<ScalarType> P0=TargetPos3D[IndexV0];
+            Geo::Point3<ScalarType> P1=TargetPos3D[IndexV1];
+            std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType>> Key(std::min(P0,P1),std::max(P0,P1));
+            TargetFeatures3D.insert(Key);
+        }
+        //std::cout<<"Teste:"<<TargetFeatures3D.size()<<std::endl;
         //update to new one
         for (size_t i=0;i<SolvedPos3D.size();i++)
         {
@@ -595,7 +655,7 @@ public:
 
         //SolvedVertDistances.clear();
         for (size_t i=0;i<SolvedPos3D.size();i++)
-            DData.SolvedVertDistances[i]=(SolvedPos3D[i]-TargetPos[i]).Norm();
+            DData.SolvedVertDistances[i]=(SolvedPos3D[i]-TargetPos3D[i]).Norm();
 
         //SolvedFaceDistances.clear();
         for (size_t i=0;i<Faces.size();i++)
@@ -760,12 +820,20 @@ public:
         writeDebug=false;
         final_smooth=false;
         make_border_consistent=true;//false
+
+        opt_bilaplacian=true;
+        opt_AdaptiveBend=true;
+        opt_smooth_BorderSmooth=1;
+        opt_smooth_BendingWeight=0;
+        opt_smoot_AnchorPointsWeight=0;
+
         final_smooth_BorderSmooth=2;
         final_smooth_BendingWeight=4.0;
         final_smoot_AnchorPointsWeight=0.5;
-        bilaplacian=true;
+        final_bilaplacian=true;
+        final_AdaptiveBend=true;
+
         final_reproject=true;
-        AdaptiveBend=true;
         saveDbg=false;
         ParamType=Geo::UVUtils<ScalarType>::UVArap;
         //MaxSides=5;

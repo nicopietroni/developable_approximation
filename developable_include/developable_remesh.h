@@ -463,6 +463,10 @@ public:
         FaceNormals.clear();
         for (size_t i = 0; i < SubMeshesF.size(); i++)
         {
+            //disambiguate sides
+            //ScalarType delta= AvgEdgeLen(Pos,Faces)*0.0001;
+            ScalarType delta=std::numeric_limits<float>::epsilon()*(ScalarType)2;
+            DesambiguateSamePosVertices<ScalarType>(SubMeshesV[i], SubMeshesF[i],delta);
             std::set<Geo::Point3<ScalarType>> RulingP;
             std::vector<std::pair<int, int>> RulingEdgesPatch;
             for (size_t j = 0; j < SubMeshesF[i].size(); j++)

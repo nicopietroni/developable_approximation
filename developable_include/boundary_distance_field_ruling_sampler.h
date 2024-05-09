@@ -13,7 +13,7 @@
 
 #define MIN_STEPS 3
 
-typedef enum SampleType
+enum SampleType
 {
     STStochastic,
     STBBorderDist

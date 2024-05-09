@@ -55,6 +55,8 @@
 #include "../developable_include/developable_statistics.h"
 #include "../developable_include/developable_boolean_parts.h"
 #include <field_graph/mesh_preprocess.h>
+#include <smooth_mesh.h>
+#include <tangent_space_smooth.h>
 // #define STB_TRUETYPE_IMPLEMENTATION
 // #include "./external/stb_truetype.h"
 
@@ -245,7 +247,7 @@ float SmoothVal = 0;
 
 int RulingModeOpt = 0;
 int RulingModeFinal = 1;
-
+int IteOpt=10;
 // #define COMPARE
 #ifdef COMPARE
 std::string ComparePath("/Users/134750/Desktop/00_GeoProjects/developable_approximation/test_data/06_SelectedComparison/Chair_output.obj");
@@ -882,6 +884,62 @@ void ReupdateDevelopFromScratch(bool reUpdpatch = true)
 
     DevCond.final_smooth = false;
     DevCond.make_border_consistent = false;
+}
+
+void IterativeReupdateDevelopFromScratch(int iteN = 10)
+{
+    std::vector<Geo::Point3<ScalarType>> SavedVertPos = VertPos;
+    for (size_t i = 0; i < iteN; i++)
+    {
+        std::cout<<"STEP: "<<i<<std::endl;
+        // std::cout<<"Size0:"<<VertPos.size()<<std::endl;
+        // std::cout<<"Size1:"<<SolvedVertPos.size()<<std::endl;
+
+        ReupdateDevelopFromScratch(true);
+
+        std::vector<std::pair<int,int> > Features;
+        for (size_t i=0;i<Connectivity.size();i++)
+        for (size_t j=0;j<3;j++)
+        {
+            int IndexV0=Connectivity[i][j];
+            int IndexV1=Connectivity[i][(j+1)%3];
+            Geo::Point3<ScalarType> P0=VertPos[IndexV0];
+            Geo::Point3<ScalarType> P1=VertPos[IndexV1];
+            std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > key(std::min(P0,P1),std::max(P0,P1));
+            if (DevCond.TargetFeatures3D.count(key)==0)continue;
+            std::pair<int,int> Key(std::min(IndexV0,IndexV1),std::max(IndexV0,IndexV1));
+            Features.push_back(Key);
+        }
+        std::cout<<"Num Features:"<<Features.size()<<std::endl;
+
+        std::map<Geo::Point3<ScalarType>,int> PosToIdx; 
+        for (size_t j=0;j<DevCond.TargetPos3D.size();j++)
+            PosToIdx[DevCond.TargetPos3D[j]]=j;
+
+        for (size_t i=0;i<VertPos.size();i++)
+        {
+            int IndexV=PosToIdx[VertPos[i]];
+            VertPos[i]=SolvedVertPos[IndexV];
+        }
+        Geo::Local_Param_Smooth<ScalarType>::UVSmoothParam UVP;
+        UVP.FeatureLines=Features;
+        Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos,Connectivity,UVP);
+        // std::vector<int> FixedVert;
+        // SmoothU(VertPos,Connectivity,5,FixedVert,Features);
+        // WriteOBJ("test_0.obj",SolvedVertPos,SolvedFaces);
+        // WriteOBJ("test_1.obj",VertPos,Connectivity);
+
+        // exit(0);
+        //VertPos = SolvedVertPos;
+        // WriteOBJ("test_0.obj",SolvedVertPos,SolvedFaces);
+        // WriteOBJ("test_1.obj",VertPos,Connectivity);
+
+        // exit(0);
+        DevCond.UpdateSubPatchPosFrom(PatchM, VertPos);
+        // add a smooth step
+    }
+    VertPos = SavedVertPos;
+    DevCond.UpdateSubPatchPosFrom(PatchM,VertPos);
 }
 
 void SmoothPaths()
@@ -2037,6 +2095,28 @@ void SetDecomposeBar()
     opt_ruling_constant = (ScalarType)optRule;
     DevCond.Init(MeshBox.Diag() * MaxDevErr, MeshBox.Diag() * opt_ruling_constant);
 
+    float smoothBordOpt = DevCond.opt_smooth_BorderSmooth;
+    ImGui::SetNextItemWidth(50);
+    ImGui::InputFloat("Opt Smooth Bord", &smoothBordOpt);
+    DevCond.opt_smooth_BorderSmooth = (ScalarType)smoothBordOpt;
+    ImGui::SameLine();
+
+    float smoothBendOpt = DevCond.opt_smooth_BendingWeight;
+    ImGui::SetNextItemWidth(50);
+    ImGui::InputFloat("Opt Smooth Bend", &smoothBendOpt);
+    DevCond.opt_smooth_BendingWeight = (ScalarType)smoothBendOpt;
+    ImGui::SameLine();
+    ImGui::Checkbox("Opt Adaptive Bend", &DevCond.final_AdaptiveBend);
+
+    float anchorWOpt = DevCond.opt_smoot_AnchorPointsWeight;
+    ImGui::SetNextItemWidth(50);
+    ImGui::InputFloat("Opt Anchor Weight", &anchorWOpt);
+    DevCond.opt_smoot_AnchorPointsWeight = (ScalarType)anchorWOpt;
+
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(50);
+    ImGui::Checkbox("Opt Bilaplacian", &DevCond.opt_bilaplacian);
+
     static const char *ruleModeOpt[] = {"Stochastic",
                                         "Border"};
 
@@ -2064,40 +2144,41 @@ void SetDecomposeBar()
     //    ImGui::InputFloat("Ruling Space Split", &ruling_remove_splitf);
     //    ruling_remove_split=(ScalarType)ruling_remove_splitf;
 
+    ImGui::Checkbox("Final Split", &PDeco.split_removal);
+
     bool needUpdate = UpdateConditions();
     if (needUpdate)
         InitConditions();
 
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(1, 0, 1, 1), "FINAL OPTIMIZATION");
+
     float smoothBord = DevCond.final_smooth_BorderSmooth;
     ImGui::SetNextItemWidth(50);
-    ImGui::InputFloat("Smooth Bord", &smoothBord);
+    ImGui::InputFloat("F Smooth Bord", &smoothBord);
     DevCond.final_smooth_BorderSmooth = (ScalarType)smoothBord;
     ImGui::SameLine();
 
     float smoothBend = DevCond.final_smooth_BendingWeight;
     ImGui::SetNextItemWidth(50);
-    ImGui::InputFloat("Smooth Bend", &smoothBend);
+    ImGui::InputFloat("F Smooth Bend", &smoothBend);
     DevCond.final_smooth_BendingWeight = (ScalarType)smoothBend;
     ImGui::SameLine();
-    ImGui::Checkbox("Adaptive Bend", &DevCond.AdaptiveBend);
+    ImGui::Checkbox("F Adaptive Bend", &DevCond.final_AdaptiveBend);
 
     float anchorW = DevCond.final_smoot_AnchorPointsWeight;
     ImGui::SetNextItemWidth(50);
-    ImGui::InputFloat("Anchor Weight", &anchorW);
+    ImGui::InputFloat("F Anchor Weight", &anchorW);
     DevCond.final_smoot_AnchorPointsWeight = (ScalarType)anchorW;
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(50);
-    ImGui::Checkbox("Bilaplacian", &DevCond.bilaplacian);
+    ImGui::Checkbox("F Bilaplacian", &DevCond.final_bilaplacian);
     ImGui::SameLine();
-    ImGui::Checkbox("Reproject", &DevCond.final_reproject);
+    ImGui::Checkbox("F Reproject", &DevCond.final_reproject);
 
     // ImGui::Checkbox("Dynamic Smooth", &PDeco.dynamic_smooth);
     // ImGui::SameLine();
-    ImGui::Checkbox("Final Split", &PDeco.split_removal);
-
-    ImGui::Separator();
-    ImGui::TextColored(ImVec4(1, 0, 1, 1), "FINAL OPTIMIZATION");
 
     float finalRule = final_ruling_constant;
     ImGui::InputFloat("Final Ruling Dens Ratio", &finalRule);
@@ -2124,6 +2205,13 @@ void SetDecomposeBar()
     if (ImGui::Button("Update Develop"))
     {
         ReupdateDevelopFromScratch();
+        RemeshWithRuling();
+    }
+    ImGui::InputInt("Iteration", &IteOpt);
+
+    if (ImGui::Button("Update Develop Iterative"))
+    {
+        IterativeReupdateDevelopFromScratch(IteOpt);
         RemeshWithRuling();
     }
     ImGui::SameLine();
