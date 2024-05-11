@@ -247,7 +247,7 @@ float SmoothVal = 0;
 
 int RulingModeOpt = 0;
 int RulingModeFinal = 1;
-int IteOpt=10;
+int IteOpt = 3;
 // #define COMPARE
 #ifdef COMPARE
 std::string ComparePath("/Users/134750/Desktop/00_GeoProjects/developable_approximation/test_data/06_SelectedComparison/Chair_output.obj");
@@ -886,51 +886,104 @@ void ReupdateDevelopFromScratch(bool reUpdpatch = true)
     DevCond.make_border_consistent = false;
 }
 
-void IterativeReupdateDevelopFromScratch(int iteN = 10)
+bool IteFixAllBorder = false;
+bool IteFixAllCorner = false;
+bool IteFixBorderCorner = true;
+
+void IterativeReupdateDevelopFromScratch(int iteN = 10,
+                                         bool FixAllBorder = false,
+                                         bool FixAllCorner = false,
+                                         bool FixBorderCorner = true)
 {
     std::vector<Geo::Point3<ScalarType>> SavedVertPos = VertPos;
     for (size_t i = 0; i < iteN; i++)
     {
-        std::cout<<"STEP: "<<i<<std::endl;
+        std::cout << "STEP: " << i << std::endl;
         // std::cout<<"Size0:"<<VertPos.size()<<std::endl;
         // std::cout<<"Size1:"<<SolvedVertPos.size()<<std::endl;
 
         ReupdateDevelopFromScratch(true);
 
-        std::vector<std::pair<int,int> > Features;
-        for (size_t i=0;i<Connectivity.size();i++)
-        for (size_t j=0;j<3;j++)
+        // // get the border
+        // std::vector<bool> IsB;
+        // Geo::getBorderVert(Connectivity, IsB);
+
+        std::vector<int> FixedV;
+
+        std::vector<size_t> BorderV;
+        Geo::getBorderVert(Connectivity, BorderV);
+        std::vector<int> CornerV;
+        PatchM.GetAllCorners(CornerV);
+
+        if (FixAllBorder)
+            for (size_t i = 0; i < BorderV.size(); i++)
+                FixedV.push_back(BorderV[i]);
+
+        if (FixAllCorner)
+            FixedV.insert(FixedV.end(), CornerV.begin(), CornerV.end());
+
+        if (FixBorderCorner)
         {
-            int IndexV0=Connectivity[i][j];
-            int IndexV1=Connectivity[i][(j+1)%3];
-            Geo::Point3<ScalarType> P0=VertPos[IndexV0];
-            Geo::Point3<ScalarType> P1=VertPos[IndexV1];
-            std::pair<Geo::Point3<ScalarType>,Geo::Point3<ScalarType> > key(std::min(P0,P1),std::max(P0,P1));
-            if (DevCond.TargetFeatures3D.count(key)==0)continue;
-            std::pair<int,int> Key(std::min(IndexV0,IndexV1),std::max(IndexV0,IndexV1));
-            Features.push_back(Key);
+            std::set<int> BordeSet;
+            for (size_t i = 0; i < BorderV.size(); i++)
+                BordeSet.insert((int)BorderV[i]);
+
+            for (size_t i = 0; i < CornerV.size(); i++)
+            {
+                if (BordeSet.count(CornerV[i]) == 0)
+                    continue;
+                FixedV.push_back(CornerV[i]);
+            }
         }
-        std::cout<<"Num Features:"<<Features.size()<<std::endl;
 
-        std::map<Geo::Point3<ScalarType>,int> PosToIdx; 
-        for (size_t j=0;j<DevCond.TargetPos3D.size();j++)
-            PosToIdx[DevCond.TargetPos3D[j]]=j;
+        std::set<int> FixedSet(FixedV.begin(), FixedV.end());
+        // std::sort(FixedV.begin(), FixedV.end());
+        // FixedV.erase(std::unique(FixedV.begin(), FixedV.end()), FixedV.end());
 
-        for (size_t i=0;i<VertPos.size();i++)
+        std::cout << "Num Border:" << BorderV.size() << std::endl;
+
+        std::vector<std::pair<int, int>> Features;
+        for (size_t i = 0; i < Connectivity.size(); i++)
+            for (size_t j = 0; j < 3; j++)
+            {
+                int IndexV0 = Connectivity[i][j];
+                int IndexV1 = Connectivity[i][(j + 1) % 3];
+                Geo::Point3<ScalarType> P0 = VertPos[IndexV0];
+                Geo::Point3<ScalarType> P1 = VertPos[IndexV1];
+                std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>> key(std::min(P0, P1), std::max(P0, P1));
+                if (DevCond.TargetFeatures3D.count(key) == 0)
+                    continue;
+                std::pair<int, int> Key(std::min(IndexV0, IndexV1), std::max(IndexV0, IndexV1));
+                Features.push_back(Key);
+            }
+        std::cout << "Num Features:" << Features.size() << std::endl;
+
+        std::map<Geo::Point3<ScalarType>, int> PosToIdx;
+        for (size_t j = 0; j < DevCond.TargetPos3D.size(); j++)
+            PosToIdx[DevCond.TargetPos3D[j]] = j;
+
+        for (size_t i = 0; i < VertPos.size(); i++)
         {
-            int IndexV=PosToIdx[VertPos[i]];
-            VertPos[i]=SolvedVertPos[IndexV];
+            int IndexV = PosToIdx[VertPos[i]];
+            if (FixedSet.count(i))
+                continue;
+            VertPos[i] = SolvedVertPos[IndexV];
         }
         Geo::Local_Param_Smooth<ScalarType>::UVSmoothParam UVP;
-        UVP.FeatureLines=Features;
-        Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos,Connectivity,UVP);
+        UVP.FeatureLines = Features;
+        // UVP.Steps = 10;
+        //  Sort the vector
+
+        std::cout << "TO BE FIXED:" << FixedSet.size() << std::endl;
+        UVP.Fixed = FixedV;
+        Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos, Connectivity, UVP);
         // std::vector<int> FixedVert;
         // SmoothU(VertPos,Connectivity,5,FixedVert,Features);
         // WriteOBJ("test_0.obj",SolvedVertPos,SolvedFaces);
         // WriteOBJ("test_1.obj",VertPos,Connectivity);
 
         // exit(0);
-        //VertPos = SolvedVertPos;
+        // VertPos = SolvedVertPos;
         // WriteOBJ("test_0.obj",SolvedVertPos,SolvedFaces);
         // WriteOBJ("test_1.obj",VertPos,Connectivity);
 
@@ -939,7 +992,7 @@ void IterativeReupdateDevelopFromScratch(int iteN = 10)
         // add a smooth step
     }
     VertPos = SavedVertPos;
-    DevCond.UpdateSubPatchPosFrom(PatchM,VertPos);
+    DevCond.UpdateSubPatchPosFrom(PatchM, VertPos);
 }
 
 void SmoothPaths()
@@ -1443,6 +1496,8 @@ void GLDrawMeshUV()
     }
 }
 
+std::vector<Geo::Point3<ScalarType>> RemeshConstraints;
+
 void GLDrawMesh()
 {
     int display_w, display_h;
@@ -1642,6 +1697,8 @@ void GLDrawMesh()
                                             ThickL, colorLine);
     }
 
+    //GLDraw::DrawPoints(RemeshConstraints);
+
     if (showMesh)
     {
         // glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w, mesh_color.z * mesh_color.w, mesh_color.w);
@@ -1785,13 +1842,100 @@ void UpdateCurrentDateTimeCompact()
     CurrentTimeStr = oss.str();
 }
 
+void UpdateRemeshConstraints()
+{
+    RemeshConstraints.clear();
+
+    std::vector<bool> IsB;
+    Geo::getBorderVert(DevCond.DData.RefinedFaces, IsB);
+
+    // std::vector<int> CornerIdx;
+    std::vector<ScalarType> VertAngle;
+    ComputePerVertAngleDeg(DevCond.DData.RefinedSolvedPos3D,
+                           DevCond.DData.RefinedFaces, VertAngle);
+
+    for (size_t i = 0; i < DevCond.DData.RefinedSolvedPos3D.size(); i++)
+    {
+        if (!IsB[i])
+            continue;
+        if ((VertAngle[i] < 120) || (VertAngle[i] > 300))
+            RemeshConstraints.push_back(DevCond.DData.RefinedSolvedPos3D[i]);
+    }
+
+    for (size_t i = 0; i < DevCond.DData.SolvedDevelopabilityEdges.size(); i++)
+    {
+        int IndexV0 = DevCond.DData.SolvedDevelopabilityEdges[i].first;
+        int IndexV1 = DevCond.DData.SolvedDevelopabilityEdges[i].second;
+        Geo::Point3<ScalarType> SolvedDevP0 = DevCond.DData.RefinedSolvedPos3D[IndexV0];
+        Geo::Point3<ScalarType> SolvedDevP1 = DevCond.DData.RefinedSolvedPos3D[IndexV1];
+        if (IsB[IndexV0])
+            RemeshConstraints.push_back(SolvedDevP0);
+        if (IsB[IndexV1])
+            RemeshConstraints.push_back(SolvedDevP1);
+    }
+}
+
+ScalarType GetAverageDistance(const std::vector<Geo::Point3<ScalarType>> &Samples)
+{
+    ScalarType AvgMin = 0;
+    for (size_t i = 0; i < Samples.size(); i++)
+    {
+        Geo::Point3<ScalarType> S0 = Samples[i];
+        ScalarType minD = std::numeric_limits<ScalarType>::max();
+        for (size_t j = 0; j < Samples.size(); j++)
+        {
+            if (i == j)
+                continue;
+            Geo::Point3<ScalarType> S1 = Samples[j];
+            ScalarType DistN = (S0 - S1).Norm();
+            if (DistN > minD)
+                continue;
+            minD = DistN;
+        }
+        AvgMin += minD;
+    }
+    AvgMin /= Samples.size();
+    return AvgMin;
+}
+
+void SampleBoundV()
+{
+    UpdateRemeshConstraints();
+    ScalarType MinD = GetAverageDistance(RemeshConstraints)*4;
+    std::vector<bool> IsB;
+    Geo::getBorderVert(DevCond.DData.RefinedFaces, IsB);
+
+    for (size_t i = 0; i < DevCond.DData.RefinedSolvedPos3D.size(); i++)
+    {
+        if (!IsB[i])continue;
+        Geo::Point3<ScalarType> P0 = DevCond.DData.RefinedSolvedPos3D[i];
+        bool found = false;
+        for (size_t j = 0; j < RemeshConstraints.size(); j++)
+        {
+            Geo::Point3<ScalarType> P1 = RemeshConstraints[j];
+            ScalarType DistN = (P0 - P1).Norm();
+            if (DistN < MinD)
+            {
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            RemeshConstraints.push_back(P0);
+    }
+}
+
 void RemeshWithRuling()
 {
+    SampleBoundV();
+
     std::cout << "Remesh with Ruling" << std::endl;
+
     DevelopableRemesh<ScalarType>::RemeshWithRuling(DevCond.DData.RefinedSolvedPos3D, DevCond.DData.RefinedFaces,
                                                     DevCond.DData.SolvedDevelopabilityEdges,
                                                     RemeshedSolvedVertPos, RemeshedSolvedFaces,
-                                                    FaceNormalsRemeshedSolved);
+                                                    FaceNormalsRemeshedSolved,
+                                                    &RemeshConstraints);
     std::cout << "DONE" << std::endl;
     std::vector<Geo::Point3<ScalarType>> FaceNormalsSwap;
     Geo::ComputeNormals(RemeshedSolvedVertPos, RemeshedSolvedFaces,
@@ -1930,6 +2074,12 @@ void BatchProcess()
     std::cout << "REUPDATING FROM SCRATCH" << std::endl;
 
     ReupdateDevelopFromScratch(true);
+
+    std::cout << "ITERATIVE UPDATE" << std::endl;
+
+    IterativeReupdateDevelopFromScratch(IteOpt, IteFixAllBorder,
+                                        IteFixAllCorner,
+                                        IteFixBorderCorner);
 
     std::cout << "REMESH WITH RULING" << std::endl;
 
@@ -2199,19 +2349,38 @@ void SetDecomposeBar()
 
     if (PatchM.NumPatches() == 0)
     {
+
+        if (ImGui::Button("Update Develop"))
+        {
+            ReupdateDevelopFromScratch();
+            RemeshWithRuling();
+        }
+    }
+    ImGui::TextColored(ImVec4(1, 0, 1, 1), "ITERATIVE OPTIMIZATION");
+
+    ImGui::SetNextItemWidth(80);
+    ImGui::InputInt("Iteration", &IteOpt);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80);
+    ImGui::Checkbox("Fix All B", &IteFixAllBorder);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80);
+    ImGui::Checkbox("Fix All C", &IteFixAllCorner);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80);
+    ImGui::Checkbox("Fix All BC", &IteFixBorderCorner);
+
+    if (PatchM.NumPatches() == 0)
+    {
         ImGui::End();
         return;
     }
-    if (ImGui::Button("Update Develop"))
-    {
-        ReupdateDevelopFromScratch();
-        RemeshWithRuling();
-    }
-    ImGui::InputInt("Iteration", &IteOpt);
 
     if (ImGui::Button("Update Develop Iterative"))
     {
-        IterativeReupdateDevelopFromScratch(IteOpt);
+        IterativeReupdateDevelopFromScratch(IteOpt, IteFixAllBorder,
+                                            IteFixAllCorner,
+                                            IteFixBorderCorner);
         RemeshWithRuling();
     }
     ImGui::SameLine();

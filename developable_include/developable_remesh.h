@@ -283,7 +283,8 @@ public:
                                       const std::vector<std::vector<int>> &Connectivity,
                                       const std::set<Geo::Point3<ScalarType>> &BorderPos,
                                       std::vector<Geo::Point3<ScalarType>> &NewVerPos,
-                                      std::vector<std::vector<int>> &NewConnectivity)
+                                      std::vector<std::vector<int>> &NewConnectivity,
+                                      const std::set<Geo::Point3<ScalarType>> &SampleSet)
     {
 
         std::vector<Geo::Point2<ScalarType>> VertUV;
@@ -316,12 +317,31 @@ public:
             int IndexV = BorderVIdx[0][i];
             if (BorderPos.count(VertPos[IndexV]) == 0)
                 continue;
-            if (BorderUVSet.count(VertUV[IndexV])>0)continue;
+            if (BorderUVSet.count(VertUV[IndexV]) > 0)
+                continue;
+            if ((SampleSet.size() > 0) && (SampleSet.count(VertPos[IndexV]) == 0))
+                continue;
+            std::cout << "Added" << std::endl;
             BorderUVSet.insert(VertUV[IndexV]);
             BorderUV.push_back(VertUV[IndexV]);
             NewVerPos.push_back(VertPos[IndexV]);
         }
-        
+        // check if there are less than 4 points
+        if ((SampleSet.size() > 0) && (BorderUV.size() < 4))
+        {
+            for (size_t i = 0; i < BorderVIdx[0].size(); i++)
+            {
+                int IndexV = BorderVIdx[0][i];
+                if (BorderPos.count(VertPos[IndexV]) == 0)
+                    continue;
+                if (BorderUVSet.count(VertUV[IndexV]) > 0)
+                    continue;
+
+                BorderUVSet.insert(VertUV[IndexV]);
+                BorderUV.push_back(VertUV[IndexV]);
+                NewVerPos.push_back(VertPos[IndexV]);
+            }
+        }
         bool done_correctly = TriangulatePoly(BorderUV, NewConnectivity);
         // if (!done_correctly)
         // {
@@ -342,7 +362,8 @@ public:
                                       std::vector<Geo::Point3<ScalarType>> &NewVerPos,
                                       std::vector<std::vector<int>> &NewConnectivity,
                                       std::vector<Geo::Point3<ScalarType>> &FaceNormals,
-                                      std::vector<std::pair<int, int>> &RulingLines)
+                                      std::vector<std::pair<int, int>> &RulingLines,
+                                      const std::set<Geo::Point3<ScalarType>> &SampleSet)
     {
 
         std::vector<std::vector<int>> NextF, NextE;
@@ -376,7 +397,7 @@ public:
             std::vector<std::vector<int>> NewFacesLoc;
             std::vector<Geo::Point3<ScalarType>> NewVertLoc;
 
-            bool correct = TriangulateOnlyBorder(SubMeshesV[i], SubMeshesF[i], BorderPos, NewVertLoc, NewFacesLoc);
+            bool correct = TriangulateOnlyBorder(SubMeshesV[i], SubMeshesF[i], BorderPos, NewVertLoc, NewFacesLoc, SampleSet);
             if (!correct)
             {
                 NewFacesLoc = SubMeshesF[i];
@@ -430,9 +451,14 @@ public:
                                  const std::vector<std::pair<int, int>> &RulingEdges,
                                  std::vector<Geo::Point3<ScalarType>> &NewVerPos,
                                  std::vector<std::vector<int>> &NewConnectivity,
-                                 std::vector<Geo::Point3<ScalarType>> &FaceNormals)
+                                 std::vector<Geo::Point3<ScalarType>> &FaceNormals,
+                                 std::vector<Geo::Point3<ScalarType>> *UseSamples = NULL)
     //,bool cleanF = true)
     {
+        std::set<Geo::Point3<ScalarType>> SampleSet;
+        if (UseSamples != NULL)
+            SampleSet = std::set<Geo::Point3<ScalarType>>((*UseSamples).begin(), (*UseSamples).end());
+
         std::set<Geo::Point3<ScalarType>> BorderPos;
         std::vector<size_t> BorderIdx;
         Geo::getBorderVert(Connectivity, BorderIdx);
@@ -463,10 +489,10 @@ public:
         FaceNormals.clear();
         for (size_t i = 0; i < SubMeshesF.size(); i++)
         {
-            //disambiguate sides
-            //ScalarType delta= AvgEdgeLen(Pos,Faces)*0.0001;
-            ScalarType delta=std::numeric_limits<float>::epsilon()*(ScalarType)2;
-            DesambiguateSamePosVertices<ScalarType>(SubMeshesV[i], SubMeshesF[i],delta);
+            // disambiguate sides
+            // ScalarType delta= AvgEdgeLen(Pos,Faces)*0.0001;
+            ScalarType delta = std::numeric_limits<float>::epsilon() * (ScalarType)2;
+            DesambiguateSamePosVertices<ScalarType>(SubMeshesV[i], SubMeshesF[i], delta);
             std::set<Geo::Point3<ScalarType>> RulingP;
             std::vector<std::pair<int, int>> RulingEdgesPatch;
             for (size_t j = 0; j < SubMeshesF[i].size(); j++)
@@ -497,7 +523,8 @@ public:
                                                 PatchNewVerPos,
                                                 PatchNewConnectivity,
                                                 PatchNormals,
-                                                RulingLinesPatches);
+                                                RulingLinesPatches,
+                                                SampleSet);
             // if (cleanF)
             // {
             //     std::vector<bool> IsFix = std::vector<bool>(SubMeshesV[i].size(), true);

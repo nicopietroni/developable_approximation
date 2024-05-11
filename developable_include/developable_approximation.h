@@ -568,7 +568,6 @@ public:
         if (ProximityWeight>0)
             AddProximityConstraints(ToFixPos,AnchorPos);
 
-
         if (WeightSeamConstr>0)
             AddSeamConstraints();
 
