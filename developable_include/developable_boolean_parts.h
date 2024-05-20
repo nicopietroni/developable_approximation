@@ -88,7 +88,7 @@ static void ExtractShell(const std::vector<Geo::Point3<ScalarType> > &VertDense,
                          std::vector<std::vector<int> > &FacesShell,
                          std::vector<Geo::Point3<ScalarType> > &VertRemove,
                          std::vector<std::vector<int> > &FacesRemove,
-                         int smooth_step=4)
+                         int smooth_step=7)
 {
     std::vector<Geo::Point3<ScalarType> > VertMerge=VertDense;
     std::vector<std::vector<int> > FaceMerge=FacesDense;
@@ -96,7 +96,7 @@ static void ExtractShell(const std::vector<Geo::Point3<ScalarType> > &VertDense,
 
     Geo::Box3<ScalarType> BBMesh;
     BBMesh.Init(VertMerge);
-    MakeSolid(VertMerge,FaceMerge,BBMesh.Diag()*0.005);
+    MakeSolid(VertMerge,FaceMerge,BBMesh.Diag()*0.01);
     VertShell=VertMerge;
     FacesShell=FaceMerge;
 
@@ -107,7 +107,7 @@ static void ExtractShell(const std::vector<Geo::Point3<ScalarType> > &VertDense,
     std::vector<int > Fixed;
     Geo::SmoothLaplacian(VertRemove,FacesRemove,smooth_step,Fixed,Features,false);
     Geo::SmoothLaplacian(VertRemove,FacesRemove,smooth_step,Fixed,Features,true);
-    MakeSolid(VertRemove,FacesRemove,BBMesh.Diag()*0.02,ExtrudeBothSides);
+    MakeSolid(VertRemove,FacesRemove,BBMesh.Diag()*0.06,ExtrudeBothSides);
 }
     
 };

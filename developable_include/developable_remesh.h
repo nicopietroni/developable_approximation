@@ -321,7 +321,7 @@ public:
                 continue;
             if ((SampleSet.size() > 0) && (SampleSet.count(VertPos[IndexV]) == 0))
                 continue;
-            std::cout << "Added" << std::endl;
+            // std::cout << "Added" << std::endl;
             BorderUVSet.insert(VertUV[IndexV]);
             BorderUV.push_back(VertUV[IndexV]);
             NewVerPos.push_back(VertPos[IndexV]);
@@ -342,7 +342,9 @@ public:
                 NewVerPos.push_back(VertPos[IndexV]);
             }
         }
-        bool done_correctly = TriangulatePoly(BorderUV, NewConnectivity);
+        bool done_correctly = false;
+        if (BorderUV.size() >= 3)
+            done_correctly = TriangulatePoly(BorderUV, NewConnectivity);
         // if (!done_correctly)
         // {
         //     std::cout << "Size V:"<<BorderUV.size() << std::endl;
@@ -363,7 +365,8 @@ public:
                                       std::vector<std::vector<int>> &NewConnectivity,
                                       std::vector<Geo::Point3<ScalarType>> &FaceNormals,
                                       std::vector<std::pair<int, int>> &RulingLines,
-                                      const std::set<Geo::Point3<ScalarType>> &SampleSet)
+                                      const std::set<Geo::Point3<ScalarType>> &SampleSet,
+                                      const std::set<std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>>> &EdgePos)
     {
 
         std::vector<std::vector<int>> NextF, NextE;
@@ -402,11 +405,11 @@ public:
             {
                 NewFacesLoc = SubMeshesF[i];
                 NewVertLoc = SubMeshesV[i];
-                // std::cout << "WARNING ERROR IN TASSELLATION" << std::endl;
-                // std::cout << "Size Vert " << NewVertLoc.size()<<std::endl;
-                // std::cout << "Size Faces " << NewFacesLoc.size()<<std::endl;
-                // WriteOBJ("TestErrorRem.obj", NewVertLoc, NewFacesLoc);
-                // exit(0);
+                std::cout << "WARNING ERROR IN TASSELLATION" << std::endl;
+                std::cout << "Size Vert " << NewVertLoc.size() << std::endl;
+                std::cout << "Size Faces " << NewFacesLoc.size() << std::endl;
+                WriteOBJ("TestErrorRem.obj", NewVertLoc, NewFacesLoc);
+                exit(0);
             }
 
             std::vector<Geo::Point3<ScalarType>> SubMeshFaceN, SubMeshVertN;
@@ -442,6 +445,24 @@ public:
         }
 
         RemoveDuplicatedVert(NewVerPos, NewConnectivity);
+
+        std::vector<std::vector<int>> NextFRem, NextERem;
+        std::vector<std::pair<int, int>> SplitEdges;
+        Geo::getFFAdjacency(NewConnectivity, NextFRem, NextERem);
+        for (size_t i = 0; i < NewConnectivity.size(); i++)
+            for (size_t j = 0; j < 3; j++)
+            {
+                if (NextFRem[i][j]==-1)continue;
+                int IndexV0 = NewConnectivity[i][(j) % 3];
+                int IndexV1 = NewConnectivity[i][(j + 1) % 3];
+                Geo::Point3<ScalarType> P0 = NewVerPos[IndexV0];
+                Geo::Point3<ScalarType> P1 = NewVerPos[IndexV1];
+                std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>> FeatPos(std::min(P0, P1),
+                                                                                    std::max(P0, P1));
+                if (EdgePos.count(FeatPos)==0)continue;
+                SplitEdges.push_back(std::pair<int, int>(std::max(IndexV0, IndexV1), std::min(IndexV0, IndexV1)));
+            }
+        SplitMeshFromEdges(NewVerPos, NewConnectivity, NextFRem, NextERem, SplitEdges);
         // WriteOBJ("test_devel_remesh.obj",NewVert,NewFaces);
         return true;
     }
@@ -489,10 +510,28 @@ public:
         FaceNormals.clear();
         for (size_t i = 0; i < SubMeshesF.size(); i++)
         {
-            // disambiguate sides
-            // ScalarType delta= AvgEdgeLen(Pos,Faces)*0.0001;
-            ScalarType delta = std::numeric_limits<float>::epsilon() * (ScalarType)2;
-            DesambiguateSamePosVertices<ScalarType>(SubMeshesV[i], SubMeshesF[i], delta);
+            // // disambiguate sides
+            // ScalarType delta= AvgEdgeLen(SubMeshesV[i], SubMeshesF[i])*0.0001;
+            // //ScalarType delta = std::numeric_limits<float>::epsilon() * (ScalarType)2;
+            // int MovedNum=DesambiguateSamePosVertices<ScalarType>(SubMeshesV[i], SubMeshesF[i], delta);
+            // if (MovedNum>0)
+            // std::cout<<"** Moved:"<<MovedNum<<std::endl;
+
+            std::vector<std::vector<int>> BorderVidx;
+            std::set<std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>>> EdgePos;
+            getBorderSequncesVert(SubMeshesF[i], BorderVidx);
+            assert(BorderVIdx.size() == 0);
+            for (size_t j = 0; j < BorderVidx[0].size(); j++)
+            {
+                int size = BorderVidx[0].size();
+                int IndexV0 = BorderVidx[0][(j) % size];
+                int IndexV1 = BorderVidx[0][(j + 1) % size];
+                Geo::Point3<ScalarType> P0 = SubMeshesV[i][IndexV0];
+                Geo::Point3<ScalarType> P1 = SubMeshesV[i][IndexV1];
+                std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>> Key(std::min(P0, P1), std::max(P0, P1));
+                EdgePos.insert(Key);
+            }
+
             std::set<Geo::Point3<ScalarType>> RulingP;
             std::vector<std::pair<int, int>> RulingEdgesPatch;
             for (size_t j = 0; j < SubMeshesF[i].size(); j++)
@@ -524,7 +563,7 @@ public:
                                                 PatchNewConnectivity,
                                                 PatchNormals,
                                                 RulingLinesPatches,
-                                                SampleSet);
+                                                SampleSet, EdgePos);
             // if (cleanF)
             // {
             //     std::vector<bool> IsFix = std::vector<bool>(SubMeshesV[i].size(), true);

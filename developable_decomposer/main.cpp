@@ -60,7 +60,13 @@
 // #define STB_TRUETYPE_IMPLEMENTATION
 // #include "./external/stb_truetype.h"
 
+//#define DEMO_MODE
+
+#ifdef DEMO_MODE
+#define DEV_INTERVAL 0.01
+#else
 #define DEV_INTERVAL 0.02
+#endif
 
 GLFWwindow *window;
 std::string PathMesh;
@@ -93,7 +99,9 @@ bool DrawCorners = false;
 bool DrawSelectedPaths = true;
 bool DrawSides = false;
 bool showInitialMeshing = false;
-// bool showCompare=false;
+
+bool showCompare = false;
+
 bool showRefined = false;
 bool showDevelopableConstraints = false;
 bool showRemeshedDevelopable = false;
@@ -110,6 +118,7 @@ std::vector<Geo::Point3<ScalarType>> EdgeCol;
 
 // MESH DATA
 bool loadedMesh = false;
+std::vector<Geo::Point3<ScalarType>> OriginalVertPos;
 std::vector<Geo::Point3<ScalarType>> VertPos;
 std::vector<std::vector<int>> Connectivity;
 std::vector<Geo::Point3<ScalarType>> FaceNormals;
@@ -136,6 +145,8 @@ std::vector<Geo::Point3<ScalarType>> VertNormalsSolved;
 std::vector<std::vector<int>> NextFRefinedSolved, NextERefinedSolved;
 std::vector<Geo::Point3<ScalarType>> FaceNormalsRefinedSolved;
 std::vector<Geo::Point3<ScalarType>> VertNormalsRefinedSolved;
+std::vector<Geo::Point3<ScalarType>> FaceNormalsRefinedTarget;
+std::vector<Geo::Point3<ScalarType>> VertNormalsRefinedTarget;
 std::vector<Geo::Point3<ScalarType>> RefinedFacesColor;
 std::vector<Geo::Point3<ScalarType>> RemeshedFacesColor;
 
@@ -223,7 +234,14 @@ bool Do_remove = true;
 
 ScalarType opt_ruling_constant = DEV_INTERVAL;
 // ScalarType ruling_remove = DEV_INTERVAL;
+// ScalarType final_ruling_constant = 0.5;
+
+#ifdef DEMO_MODE
+ScalarType final_ruling_constant = 1.0;
+#else
 ScalarType final_ruling_constant = 0.5;
+#endif
+
 // ScalarType ruling_final=DEV_INTERVAL*0.5;
 
 // ScalarType ruling_remove_split = DEV_INTERVAL * 2;
@@ -235,11 +253,11 @@ bool Symmetrize = false;
 
 Geo::Box2<ScalarType> TriMeshBoxUV;
 // std::vector<Geo::Point2<ScalarType> > UVSolvedMesh;
-// std::vector<Geo::Point2<ScalarType>> UVSolvedRefinedMesh;
+std::vector<Geo::Point2<ScalarType>> UVSolvedRefinedMesh;
 std::vector<Geo::Point2<ScalarType>> UVSolvedRemeshedMesh;
 
 bool HasUVMapping = false;
-bool EtractSVG = false;
+bool EtractSVG = true;
 double elapsed_time = 0;
 std::string commandLine;
 
@@ -250,7 +268,7 @@ int RulingModeFinal = 1;
 int IteOpt = 3;
 // #define COMPARE
 #ifdef COMPARE
-std::string ComparePath("/Users/134750/Desktop/00_GeoProjects/developable_approximation/test_data/06_SelectedComparison/Chair_output.obj");
+std::string ComparePath("/Users/134750/Desktop/00_GeoProjects/developable_approximation/test_data/06_SelectedComparison/squirrel_output.obj");
 std::vector<Geo::Point3<ScalarType>> ComparePos;
 std::vector<std::vector<int>> CompareFaces;
 std::vector<std::vector<int>> NextFCompare, NextECompare;
@@ -291,7 +309,9 @@ void ParametrizeSolved()
     //    //    for (size_t i=0;i<UVSolvedMesh.size();i++)
     //    //        UVSolvedMesh[i]=UVSolvedMesh[i]*107.1652;
     //    std::cout<<"Parametrizing refined"<<std::endl;
-    //    Geo::UVMultiPatchParam<ScalarType>::Arap(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true,true,100);
+
+    Geo::UVMultiPatchParam<ScalarType>::Parametrize(DevCond.DData.RefinedSolvedPos3D, DevCond.DData.RefinedFaces, UVSolvedRefinedMesh);
+
     //    //Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(DevCond.DData.RefinedSolvedPos3D,DevCond.DData.RefinedFaces,UVSolvedRefinedMesh,true);
     //    //    for (size_t i=0;i<UVSolvedRefinedMesh.size();i++)
     //    //        UVSolvedRefinedMesh[i]=UVSolvedRefinedMesh[i]*107.1652;
@@ -331,6 +351,41 @@ void UpdateDevelopableColor()
     Geo::GetColorByScalar<ScalarType>(DevCond.DData.SolvedFaceDistances, DevCond.MaxErr, 0, SolvedFacesColor);
 }
 
+void UpdateFaceColorByDistance(const ScalarType MaxBBErr = 0.1)
+{
+    ScalarType MaxDist = MeshBox.Diag() * MaxBBErr;
+    Geo::TriangleSpatialIndex<ScalarType> TrIndex;
+    TrIndex.Init(RemeshedSolvedVertPos, RemeshedSolvedFaces);
+
+    std::vector<ScalarType> DistV(VertPos.size(), MaxDist);
+    for (size_t i = 0; i < OriginalVertPos.size(); i++)
+    {
+
+        Geo::Point3<ScalarType> TestP = OriginalVertPos[i];
+        int ClosestF;
+        Geo::Point3<ScalarType> ClosestPt;
+        bool found = TrIndex.GridClosest(RemeshedSolvedVertPos,
+                                         RemeshedSolvedFaces,
+                                         TestP, MaxDist, ClosestF, ClosestPt);
+        if (found)
+            DistV[i] = (ClosestPt - TestP).Norm();
+
+        DistV[i] = std::min(DistV[i], MaxDist);
+    }
+
+    std::vector<ScalarType> DistF(Connectivity.size(), 0);
+    for (size_t i = 0; i < Connectivity.size(); i++)
+        for (size_t j = 0; j < 3; j++)
+        {
+            ScalarType VertD = DistV[Connectivity[i][j]];
+            DistF[i] += VertD;
+        }
+    for (size_t i = 0; i < DistF.size(); i++)
+        DistF[i] /= 3;
+
+    Geo::GetColorByScalar<ScalarType>(DistF, MaxDist, 0, FaceCol);
+}
+
 void UpdateColor()
 {
     bool has_uv = false;
@@ -360,14 +415,15 @@ void UpdateColor()
         PDeco.GetColorBySolvedPatches(FaceCol);
         break;
     case 6:
-        has_uv = PDeco.GetConditionPerFaceScalar(FaceVal, std::string("developability"));
-        // Geo::GetColorByScalar<ScalarType>(DevCond.SolvedFaceDistances,DevCond.MaxErr,0,FaceCol);
-        if (has_uv)
-        {
-            // DevCond.
-            // Geo::GetColorByScalar<ScalarType>(FaceVal,DevCond.MaxErr,0,FaceCol);
-            Geo::GetColorByScalar<ScalarType>(DevCond.DData.SolvedFaceDistances, DevCond.MaxErr, 0, FaceCol);
-        }
+        UpdateFaceColorByDistance();
+        // has_uv = PDeco.GetConditionPerFaceScalar(FaceVal, std::string("developability"));
+        // // Geo::GetColorByScalar<ScalarType>(DevCond.SolvedFaceDistances,DevCond.MaxErr,0,FaceCol);
+        // if (has_uv)
+        // {
+        //     // DevCond.
+        //     // Geo::GetColorByScalar<ScalarType>(FaceVal,DevCond.MaxErr,0,FaceCol);
+        //     Geo::GetColorByScalar<ScalarType>(DevCond.DData.SolvedFaceDistances, DevCond.MaxErr, 0, FaceCol);
+        // }
         break;
     case 7:
         if (HasUVMapping)
@@ -841,6 +897,9 @@ void UpdateDevelopableResult()
     Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D, DevCond.DData.RefinedFaces,
                         FaceNormalsRefinedSolved, VertNormalsRefinedSolved);
 
+    Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D, DevCond.DData.RefinedFaces,
+                        FaceNormalsRefinedTarget, VertNormalsRefinedTarget);
+
     UpdateDevelopableColor();
 }
 
@@ -1064,6 +1123,8 @@ void LoadMesh(const std::string &path)
 
 #ifdef COMPARE
     LoadOBJ(ComparePath, ComparePos, CompareFaces, true);
+    ScalarType BorderL = BorderLenght<ScalarType>(ComparePos, CompareFaces);
+    std::cout << "*** BORDER LENGHT " << BorderL << " ***" << std::endl;
     ComputeNormals(ComparePos, CompareFaces, FaceNormalsCompare, VertNormalsCompare);
     Geo::getFFAdjacency(CompareFaces, NextFCompare, NextECompare);
 #endif
@@ -1197,7 +1258,7 @@ void InitGLFW_Window()
     }
     // return 1;
 
-    window = glfwCreateWindow(1280, 720, "Dear ImGui GLFW+OpenGL2 example", NULL, NULL);
+    window = glfwCreateWindow(1280, 720, "Fabricable Discretized Ruled Surfaces", NULL, NULL);
     // if (window == NULL)
     //     return 1;
     if (window == NULL)
@@ -1442,7 +1503,13 @@ void SaveScreenShot(std::string path)
 bool has_screenshot = false;
 Geo::Point3<ScalarType> AxisScrShot(0, 0, 1);
 ScalarType AngleScrShot = 0;
-// ScalarType currA=0;
+
+// // ScalarType currA=0;
+// std::vector<Geo::Point3<ScalarType> >
+// void DeriveUVRemeshedConstraints()
+// {
+
+// }
 
 void GLDrawMeshUV()
 {
@@ -1488,18 +1555,71 @@ void GLDrawMeshUV()
     //        GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,DevCond.DData.RefinedFaces,Wire,true,GLDraw::TRTriangle);
     //    }
 
+    if (showDevelopableConstraints)
+    {
+        Geo::Point3<ScalarType> colorLine(0, 0, 1);
+        ScalarType ThickL = 2;
+       GLDraw::GLDrawEdges<ScalarType>(UVSolvedRefinedMesh,
+                                                DevCond.DData.SolvedDevelopabilityEdges,
+                                                ThickL, colorLine);
+    }
     if (showRemeshedDevelopable)
     {
-        GLDraw::GLDrawBorders<ScalarType>(UVSolvedRemeshedMesh, RemeshedSolvedFaces, NextFRemeshSolved, (ScalarType)10);
+        GLDraw::GLDrawBorders<ScalarType>(UVSolvedRefinedMesh, DevCond.DData.RefinedFaces, NextFRefinedSolved, (ScalarType)10);
+        //GLDraw::GLDrawBorders<ScalarType>(UVSolvedRemeshedMesh, RemeshedSolvedFaces, NextFRemeshSolved, (ScalarType)10);
 
-        GLDraw::DrawUVMesh<ScalarType>(UVSolvedRemeshedMesh, RemeshedSolvedFaces, Wire, true, GLDraw::TRTriangle);
+        Geo::Point3<ScalarType> solved_mesh_color(0.4, 0.9, 0.5);
+        GLDraw::glColor(solved_mesh_color);
+        GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh, DevCond.DData.RefinedFaces, Wire, true, GLDraw::TRTriangle);
+        //GLDraw::DrawUVMesh<ScalarType>(UVSolvedRemeshedMesh, RemeshedSolvedFaces, Wire, true, GLDraw::TRTriangle);
     }
+}
+
+int currScrShot = -1;
+
+std::string folderProjectName;
+
+void SaveScreeshotsAndError(std::string AddName)
+{
+    std::string CurrP = folderProjectName + "/" + MeshName + "_" + AddName + ".png";
+    std::cout << "Saving Screenshot " << CurrP.c_str() << std::endl;
+    SaveScreenShot(CurrP);
 }
 
 std::vector<Geo::Point3<ScalarType>> RemeshConstraints;
 
 void GLDrawMesh()
 {
+    if (currScrShot == 0)
+    {
+        DrawMode = 1;
+        showMesh = false;
+        showRemeshedDevelopable = true;
+        showDevelopableConstraints = true;
+    }
+    if (currScrShot == 1)
+    {
+        DrawMode = 3;
+        showMesh = false;
+        showRemeshedDevelopable = true;
+        showDevelopableConstraints = true;
+    }
+    if (currScrShot == 2)
+    {
+        DrawMode = 3;
+        showMesh = false;
+        showRemeshedDevelopable = true;
+        showDevelopableConstraints = false;
+    }
+    if (currScrShot == 3)
+    {
+        DrawMode = 0;
+        showMesh = true;
+        CurrCol = 6;
+        UpdateColor();
+        showRemeshedDevelopable = false;
+        showDevelopableConstraints = false;
+    }
     int display_w, display_h;
     glfwGetFramebufferSize(window, &display_w, &display_h);
     glViewport(0, 0, display_w, display_h);
@@ -1568,6 +1688,7 @@ void GLDrawMesh()
         //        else
         //        {
         GLDraw::GLDrawBorders<ScalarType>(SolvedVertPos, SolvedFaces, NextFSolved, (ScalarType)10);
+
         GLDraw::DrawSurfaceMesh<ScalarType>(SolvedVertPos, SolvedFaces,
                                             FaceNormalsSolved, VertNormalsSolved,
                                             true, Wire, SmoothShade, false, GLDraw::TRTriangle, &SolvedFacesColor); //&SolvedFacesColor);
@@ -1587,7 +1708,7 @@ void GLDrawMesh()
         GLDraw::GLDrawBorders<ScalarType>(ComparePos, CompareFaces, NextFCompare, (ScalarType)10);
         GLDraw::DrawSurfaceMesh<ScalarType>(ComparePos, CompareFaces,
                                             FaceNormalsCompare, VertNormalsCompare,
-                                            true, false, true, false, GLDraw::TRTriangle); //&SolvedFacesColor);
+                                            true, false, false, false, GLDraw::TRTriangle); //&SolvedFacesColor);
     }
 #endif
     if (showRefined)
@@ -1634,8 +1755,8 @@ void GLDrawMesh()
 
             GLDraw::DrawSurfaceMesh<ScalarType>(DevCond.DData.RefinedTargetPos3D,
                                                 DevCond.DData.RefinedFaces,
-                                                FaceNormalsRefinedSolved,
-                                                VertNormalsRefinedSolved,
+                                                FaceNormalsRefinedTarget,
+                                                VertNormalsRefinedTarget,
                                                 true, Wire, SmoothShade, false,
                                                 GLDraw::TRTriangle, &RefinedFacesColor); //&SolvedFacesColor);
         }
@@ -1669,6 +1790,8 @@ void GLDrawMesh()
                                           RemeshedSolvedFaces,
                                           NextFRemeshSolved, (ScalarType)10);
 
+        GLDraw::glColor(solved_mesh_color);
+
         GLDraw::DrawSurfaceMesh<ScalarType>(RemeshedSolvedVertPos,
                                             RemeshedSolvedFaces,
                                             FaceNormalsRemeshedSolved,
@@ -1687,24 +1810,40 @@ void GLDrawMesh()
             colorLine = Geo::Point3<ScalarType>(0, 0, 1);
             ThickL = 4;
         }
-        if (EdgeCol.size() == DevCond.DData.SolvedDevelopabilityEdges.size())
-            GLDraw::GLDrawEdges<ScalarType>(DevCond.DData.RefinedSolvedPos3D,
-                                            DevCond.DData.SolvedDevelopabilityEdges,
-                                            6, EdgeCol);
+        if (!RestShape)
+        {
+            if (EdgeCol.size() == DevCond.DData.SolvedDevelopabilityEdges.size())
+                GLDraw::GLDrawEdges<ScalarType>(DevCond.DData.RefinedSolvedPos3D,
+                                                DevCond.DData.SolvedDevelopabilityEdges,
+                                                6, EdgeCol);
+            else
+                GLDraw::GLDrawEdges<ScalarType>(DevCond.DData.RefinedSolvedPos3D,
+                                                DevCond.DData.SolvedDevelopabilityEdges,
+                                                ThickL, colorLine);
+        }
         else
-            GLDraw::GLDrawEdges<ScalarType>(DevCond.DData.RefinedSolvedPos3D,
-                                            DevCond.DData.SolvedDevelopabilityEdges,
-                                            ThickL, colorLine);
+        {
+            if (EdgeCol.size() == DevCond.DData.SolvedDevelopabilityEdges.size())
+                GLDraw::GLDrawEdges<ScalarType>(DevCond.DData.RefinedTargetPos3D,
+                                                DevCond.DData.SolvedDevelopabilityEdges,
+                                                6, EdgeCol);
+            else
+                GLDraw::GLDrawEdges<ScalarType>(DevCond.DData.RefinedTargetPos3D,
+                                                DevCond.DData.SolvedDevelopabilityEdges,
+                                                ThickL, colorLine);
+        }
     }
 
-    //GLDraw::DrawPoints(RemeshConstraints);
+    // GLDraw::DrawPoints(RemeshConstraints);
 
     if (showMesh)
     {
         // glColor4f(mesh_color.x * mesh_color.w, mesh_color.y * mesh_color.w, mesh_color.z * mesh_color.w, mesh_color.w);
         glPushAttrib(GL_ALL_ATTRIB_BITS);
         glLineWidth(line_thick);
-        GLDraw::DrawSurfaceMesh<ScalarType>(VertPos, Connectivity, FaceNormals, VertNormals, true, false, true,
+        // GLDraw::DrawSurfaceMesh<ScalarType>(VertPos, Connectivity, FaceNormals, VertNormals, true, false, true,
+        //                                     (showInitialMeshing || showRefined), GLDraw::TRTriangle, &FaceCol);
+         GLDraw::DrawSurfaceMesh<ScalarType>(VertPos, Connectivity, FaceNormals, VertNormals, true, Wire, true,
                                             (showInitialMeshing || showRefined), GLDraw::TRTriangle, &FaceCol);
         glPopAttrib();
     }
@@ -1749,11 +1888,38 @@ void GLDrawMesh()
 
     if (ShowSymmPlane)
         GLDraw::glDrawPlane<ScalarType>(SymmetryPlane, MeshBox.Diag() / 2);
+
+    if (currScrShot == -1)
+        return;
+
+    if (currScrShot == 0)
+    {
+        SaveScreeshotsAndError(std::string("devel_0"));
+        currScrShot++;
+        return;
+    }
+    if (currScrShot == 1)
+    {
+        SaveScreeshotsAndError(std::string("devel_1"));
+        currScrShot++;
+        return;
+    }
+    if (currScrShot == 2)
+    {
+        SaveScreeshotsAndError(std::string("devel_2"));
+        currScrShot++;
+        return;
+    }
+    if (currScrShot == 3)
+    {
+
+        SaveScreeshotsAndError(std::string("error"));
+        currScrShot = -1;
+        return;
+    }
 }
 
 std::string CurrentTimeStr;
-
-std::string folderProjectName;
 
 void CreateOutputFolder()
 {
@@ -1901,13 +2067,14 @@ ScalarType GetAverageDistance(const std::vector<Geo::Point3<ScalarType>> &Sample
 void SampleBoundV()
 {
     UpdateRemeshConstraints();
-    ScalarType MinD = GetAverageDistance(RemeshConstraints)*4;
+    ScalarType MinD = GetAverageDistance(RemeshConstraints);
     std::vector<bool> IsB;
     Geo::getBorderVert(DevCond.DData.RefinedFaces, IsB);
 
     for (size_t i = 0; i < DevCond.DData.RefinedSolvedPos3D.size(); i++)
     {
-        if (!IsB[i])continue;
+        if (!IsB[i])
+            continue;
         Geo::Point3<ScalarType> P0 = DevCond.DData.RefinedSolvedPos3D[i];
         bool found = false;
         for (size_t j = 0; j < RemeshConstraints.size(); j++)
@@ -1925,17 +2092,39 @@ void SampleBoundV()
     }
 }
 
+// void SmoothRefined()
+// {
+//     // struct UVSmoothParam
+//     //     {
+//     //         std::vector<int> Fixed;
+//     //         std::vector<int> SmoothOnly;
+//     //         std::vector<std::pair<int, int>> FeatureLines;
+//     //         ScalarType Damp;
+//     //         size_t Steps;
+
+//     //         UVSmoothParam()
+//     //         {
+//     //             Damp = 0.2;
+//     //             Steps = 5;
+//     //         }
+//     //     };
+//     Geo::Local_Param_Smooth<ScalarType>::UVSmoothParam UVP;
+//     UVP.FeatureLines=DevCond.DData.SolvedDevelopabilityEdges;
+//     Geo::Local_Param_Smooth<ScalarType>::SmoothWithInternalBorders(DevCond.DData.RefinedSolvedPos3D,
+//                                                                    DevCond.DData.RefinedFaces,false,UVP);
+// }
+
 void RemeshWithRuling()
 {
-    SampleBoundV();
+    // SmoothRefined();
+    // SampleBoundV();
 
     std::cout << "Remesh with Ruling" << std::endl;
 
     DevelopableRemesh<ScalarType>::RemeshWithRuling(DevCond.DData.RefinedSolvedPos3D, DevCond.DData.RefinedFaces,
                                                     DevCond.DData.SolvedDevelopabilityEdges,
                                                     RemeshedSolvedVertPos, RemeshedSolvedFaces,
-                                                    FaceNormalsRemeshedSolved,
-                                                    &RemeshConstraints);
+                                                    FaceNormalsRemeshedSolved); //, &RemeshConstraints);
     std::cout << "DONE" << std::endl;
     std::vector<Geo::Point3<ScalarType>> FaceNormalsSwap;
     Geo::ComputeNormals(RemeshedSolvedVertPos, RemeshedSolvedFaces,
@@ -2076,7 +2265,7 @@ void BatchProcess()
     ReupdateDevelopFromScratch(true);
 
     std::cout << "ITERATIVE UPDATE" << std::endl;
-
+    OriginalVertPos = VertPos;
     IterativeReupdateDevelopFromScratch(IteOpt, IteFixAllBorder,
                                         IteFixAllCorner,
                                         IteFixBorderCorner);
@@ -2120,6 +2309,10 @@ void BatchProcess()
     has_graph = true;
     has_init_patches = true;
     UpdateColor();
+
+    ScalarType BorderL = BorderLenght(DevCond.DData.RefinedSolvedPos3D,
+                                      DevCond.DData.RefinedFaces);
+    std::cout << "*** BORDER LENGHT " << BorderL << " ***" << std::endl;
 }
 
 // void RefineStep()
@@ -2151,19 +2344,116 @@ void SetDecomposeBar()
     //    style.Colors[ImGuiCol_ButtonHovered] =  ImVec4(1, 0, 1, 1.0f);
     //    style.Colors[ImGuiCol_ButtonActive] =  ImVec4(1, 0, 1, 1.0f);
 
-    if (ImGui::Button("BATCH PROCESS"))
+#ifdef DEMO_MODE
+    DevCond.opt_smooth_BorderSmooth=6;
+    DevCond.opt_smooth_BendingWeight=2;
+    IteOpt=8;
+    ImGui::SetNextItemWidth(100);
+    float MaxDevErrf =(float)MaxDevErr;
+    ImGui::InputFloat("Error", &MaxDevErrf);
+    MaxDevErr = (ScalarType)MaxDevErrf;
+
+    if (ImGui::Button("INIT"))
     {
-        BatchProcess();
+        std::cout << "0 - Init Field By Curvatyre" << std::endl;
+        InitFieldByCurvature();
+        std::cout << "1 - Smoothing Field" << std::endl;
+        SmoothGlobal();
+        RefineStep();
+        InitGraph();
+        has_graph = true;
+        showCross = false;
+        std::cout << "3 - Init Tracing" << std::endl;
+        InitTracing();
+        std::cout << "3 - Init Patches" << std::endl;
+        InitPatches();
+        has_init_patches = true;
+        std::cout << "4 - Decomposing" << std::endl;
+        // PDeco.Decompose(Do_remove);
+
+        DevCond.Init(MeshBox.Diag() * MaxDevErr, MeshBox.Diag() * opt_ruling_constant);
+        showCross = true;
+        showSing = false;
     }
+    if (ImGui::Button("SHOW MORPH"))
+    {
+        showCross = false;
+        showSing = false;
+        showMesh=false;
+        DrawSelectedPaths=false;
+        showRefined=true;
+        showDevelopableConstraints=true;
+    }
+    if (ImGui::Button("ADD NEXT"))
+    {
+        showCross = false;
+        showSing = false;
+        bool terminated = false;
+        bool solved = false;
+        PDeco.AddNext(solved, terminated);
+
+        UpdateColorsAfterPathChange();
+
+        Geo::getFFAdjacency(DevCond.DData.RefinedFaces, NextFRefinedSolved, NextERefinedSolved);
+        Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D, DevCond.DData.RefinedFaces,
+                            FaceNormalsRefinedSolved, VertNormalsRefinedSolved);
+
+        Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D, DevCond.DData.RefinedFaces,
+                            FaceNormalsRefinedTarget, VertNormalsRefinedTarget);
+    }
+    if (ImGui::Button("REMOVE NEXT"))
+    {
+        PDeco.RemoveNextIfPossible();
+
+        UpdateColorsAfterPathChange();
+
+        Geo::getFFAdjacency(DevCond.DData.RefinedFaces, NextFRefinedSolved, NextERefinedSolved);
+        Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D, DevCond.DData.RefinedFaces,
+                            FaceNormalsRefinedSolved, VertNormalsRefinedSolved);
+
+        Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D, DevCond.DData.RefinedFaces,
+                            FaceNormalsRefinedTarget, VertNormalsRefinedTarget);
+    }
+    if (ImGui::Button("FINALIZE"))
+    {
+        ReupdateDevelopFromScratch(true);
+
+        std::cout << "ITERATIVE UPDATE" << std::endl;
+        OriginalVertPos = VertPos;
+        IterativeReupdateDevelopFromScratch(IteOpt, IteFixAllBorder,
+                                            IteFixAllCorner,
+                                            IteFixBorderCorner);
+
+        std::cout << "REMESH WITH RULING" << std::endl;
+
+        RemeshWithRuling();
+
+        std::cout << "7 - Parametrizing" << std::endl;
+        ParametrizeSolved();
+
+        //    if (EtractSVG)
+        //    {
+        std::cout << "8 - Updating Colors" << std::endl;
+        UpdateColorsAfterPathChange();
+        DrawMode=1;
+    }
+    ImGui::End();
+    return;
+#else
     //    if (ImGui::Button("remove Symm"))
     //    {
     //        RemoveSymmetryLineIfPossible();
     //    }
-
+    if (ImGui::Button("BATCH PROCESS"))
+    {
+        BatchProcess();
+    }
     ImGui::SameLine();
     ImGui::Checkbox("Symmetry", &Symmetrize);
     ImGui::SameLine();
     ImGui::Checkbox("SVG", &EtractSVG);
+    ImGui::SameLine();
+    ImGui::Checkbox("Final Remove", &Do_remove);
 
     ImGui::TextColored(ImVec4(1, 0, 1, 1), "PREPROCESS");
     if (has_cross_field)
@@ -2347,7 +2637,7 @@ void SetDecomposeBar()
     if (ImGui::Button("Smooth"))
         SmoothPaths();
 
-    if (PatchM.NumPatches() == 0)
+    if (PatchM.NumPatches() != 0)
     {
 
         if (ImGui::Button("Update Develop"))
@@ -2370,11 +2660,11 @@ void SetDecomposeBar()
     ImGui::SetNextItemWidth(80);
     ImGui::Checkbox("Fix All BC", &IteFixBorderCorner);
 
-    if (PatchM.NumPatches() == 0)
-    {
-        ImGui::End();
-        return;
-    }
+    // if (PatchM.NumPatches() == 0)
+    // {
+    //     ImGui::End();
+    //     return;
+    // }
 
     if (ImGui::Button("Update Develop Iterative"))
     {
@@ -2382,6 +2672,7 @@ void SetDecomposeBar()
                                             IteFixAllCorner,
                                             IteFixBorderCorner);
         RemeshWithRuling();
+        ParametrizeSolved();
     }
     ImGui::SameLine();
     if (ImGui::Button("Remesh"))
@@ -2437,6 +2728,13 @@ void SetDecomposeBar()
         PDeco.AddNext(solved, terminated);
 
         UpdateColorsAfterPathChange();
+
+        Geo::getFFAdjacency(DevCond.DData.RefinedFaces, NextFRefinedSolved, NextERefinedSolved);
+        Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D, DevCond.DData.RefinedFaces,
+                            FaceNormalsRefinedSolved, VertNormalsRefinedSolved);
+
+        Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D, DevCond.DData.RefinedFaces,
+                            FaceNormalsRefinedTarget, VertNormalsRefinedTarget);
     }
     ImGui::SameLine();
     if (ImGui::Button("Remove"))
@@ -2444,6 +2742,13 @@ void SetDecomposeBar()
         PDeco.RemoveNextIfPossible();
 
         UpdateColorsAfterPathChange();
+
+        Geo::getFFAdjacency(DevCond.DData.RefinedFaces, NextFRefinedSolved, NextERefinedSolved);
+        Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D, DevCond.DData.RefinedFaces,
+                            FaceNormalsRefinedSolved, VertNormalsRefinedSolved);
+
+        Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D, DevCond.DData.RefinedFaces,
+                            FaceNormalsRefinedTarget, VertNormalsRefinedTarget);
     }
     ImGui::SameLine();
     if (ImGui::Button("Resample"))
@@ -2480,6 +2785,7 @@ void SetDecomposeBar()
     // }
 
     ImGui::End();
+    #endif
 }
 
 // void SaveSubMeshes()
@@ -2517,6 +2823,7 @@ void SaveDevelopable()
 
     std::vector<Geo::Point2<ScalarType>> NormalizedUV = UVSolvedRemeshedMesh;
     TxtExporter<ScalarType>::NormalizeUV(NormalizedUV);
+
     // WriteOBJ(remMeshFilenameRefined.c_str(),RemeshedSolvedVertPos,UVSolvedRemeshedMesh,
     //          RemeshedSolvedFaces);
     WriteOBJ(remMeshFilenameRefined,
@@ -2682,7 +2989,23 @@ void SaveDevelopableBooleanParts()
 
 void SaveAll()
 {
-    // SaveSubMeshes();
+    currScrShot = 0;
+    // // SaveSubMeshes();
+    // glfwSwapBuffers(window);
+    // // Poll for and process events
+    // glfwPollEvents();
+    // SaveScreeshotsAndError(std::string("devel"));
+    // CurrCol=6;
+    // //DrawInitalPos=true;
+    // showMesh=true;
+    // showRemeshedDevelopable=false;
+    // showDevelopableConstraints=false;
+    // glfwSwapBuffers(window);
+    // // Poll for and process events
+    // glfwPollEvents();
+    // SaveScreeshotsAndError(std::string("error"));
+
+    SaveSetup();
     SavePatches();
     SaveTxt();
     SaveField();
@@ -2911,14 +3234,19 @@ int main(int argc, char *argv[])
         int windowWidth, windowHeight;
         glfwGetWindowSize(window, &windowWidth, &windowHeight);
         // ImGui::SetNextWindowPos(ImVec2(windowWidth-200, 20));
+        #ifndef DEMO_MODE
         SetRenderBar();
+        #endif
         // ImGui::Render();
 
         glfwGetWindowSize(window, &windowWidth, &windowHeight);
         // ImGui::SetNextWindowPos(ImVec2(windowWidth-400, windowHeight-200));
+
+        #ifndef DEMO_MODE
         SetExportBar();
 
         SetFieldBar();
+        #endif
 
         ImGui::Render();
 

@@ -257,7 +257,7 @@ public:
                                                                               Geo::UVDistortion<ScalarType>::AngleDist);
 
         bool IsBijective = Geo::UVUtils<ScalarType>::Bijective(UVPatch, PatchM.PData.SubPatchFaces[IndexPatch]);
-        if ((!IsBijective)) //||(dist>0.5))
+        if (!IsBijective)//||(dist>0.5))
         {
             DData.PerPatchHasParam[IndexPatch] = false;
             return;
