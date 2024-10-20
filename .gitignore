@@ -181,3 +181,8 @@ developable_decomposer/.vscode/settings.json
 developable_decomposer/build/kitten_developable.mtl
 developable_decomposer/build/kitten_developable.mtl
 developable_decomposer/build/kitten_developable.mtl
+/developable_solver/ellipse_D0.025_S0.00
+/developable_solver/kitten_D0.025_S0.00
+/developable_solver/ellipse_Voro
+/developable_solver/TestVSVoro
+/test_data
