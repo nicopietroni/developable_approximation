@@ -2,6 +2,7 @@
 #define DEVELOPABLE_APPROXIMATION
 
 #include <connectivity.h>
+#include <iostream>
 #include <point3.h>
 #include <box3.h>
 #include <laplacian_solve.h>
@@ -465,6 +466,7 @@ private:
                 Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV0E2,c,(1-alpha)*l2));
                 Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(IndexV1E2,c,(1-alpha)*(1-l2)));
                 Constr.RHSide=0;
+
                 LinConstr.push_back(Constr);
             }
         }
@@ -560,22 +562,43 @@ public:
         InitHasDevelopConstr();
         LinConstr.clear();
         
+        // std::cout<<"Check 0"<<std::endl;
+        // if (!CheckLinearConstr())exit(0);
+
         AddProximityConstraints(BoundIdx,BoundPos);
+
+        // std::cout<<"Check 1"<<std::endl;
+        // if (!CheckLinearConstr())exit(0);
+
+        // std::cout<<"Check 2"<<std::endl;
+        // if (!CheckLinearConstr())exit(0);
 
         if (DevelWeight>0)
             AddDevelopConstraints();
+        
+    //     std::cout<<"Check 3"<<std::endl;
+    //    if (!CheckLinearConstr())exit(0);
 
         if (ProximityWeight>0)
             AddProximityConstraints(ToFixPos,AnchorPos);
+        
+        // std::cout<<"Check 4"<<std::endl;
+        // if (!CheckLinearConstr())exit(0);
 
         if (WeightSeamConstr>0)
             AddSeamConstraints();
+        
+        // std::cout<<"Check 5"<<std::endl;
+        // if (!CheckLinearConstr())exit(0);
 
         for (size_t i=0;i<LinConstr.size();i++)
         {
             if (LinConstr[i].hasNaNInf())
             {std::cout<<"Error on LinConstrs 0"<<std::endl;exit(0);}
         }
+
+        // std::cout<<"Check 6"<<std::endl;
+        // if (!CheckLinearConstr())exit(0);
 
         if (LaplacianWeight>0)
             AddLaplacianConstraints();
@@ -586,12 +609,21 @@ public:
             {std::cout<<"Error on LinConstrs 1"<<std::endl;exit(0);}
         }
 
+        // std::cout<<"Check 7"<<std::endl;
+        // if (!CheckLinearConstr())exit(0);
+
         if (WeightBorderSmooth>0)
             AddBoundarySmoothConstr(ToFixPos);//BoundaryPos);
+        
+        // std::cout<<"Check 8"<<std::endl;
+        // if (!CheckLinearConstr())exit(0);
 
         if (BendingSmoothWeight>0)
             AddBendingConstr();
 
+        // std::cout<<"Check 9"<<std::endl;
+        // if (!CheckLinearConstr())exit(0);
+        // std::cout<<"Check 10"<<std::endl;
     }
 
     //    void FinalSmooth()

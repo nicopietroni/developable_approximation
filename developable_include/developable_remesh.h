@@ -520,7 +520,7 @@ public:
             std::vector<std::vector<int>> BorderVidx;
             std::set<std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>>> EdgePos;
             getBorderSequncesVert(SubMeshesF[i], BorderVidx);
-            assert(BorderVIdx.size() == 0);
+            //assert(BorderVIdx.size() == 0);
             for (size_t j = 0; j < BorderVidx[0].size(); j++)
             {
                 int size = BorderVidx[0].size();

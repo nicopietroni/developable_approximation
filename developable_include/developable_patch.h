@@ -18,6 +18,7 @@
 #include <segment2.h>
 #include <segment3.h>
 #include <cross_field_functions.h>
+#include <vector>
 #include "IO/io_obj.h"
 #include "stochastic_ruling_sampler.h"
 //#include "boundary_align_ruling_sampler.h"
@@ -1799,7 +1800,7 @@ public:
                 
                 RefineMesh<ScalarType>::SplitTriangleFace(VertPos, PosUV, Faces,
                                                           i, to_split, Interp3D,
-                                                          InterpUV, MarkedE);
+                                                          InterpUV, MarkedE,true);
             }
             //std::cout<<"SplitteD"<<std::endl;
             // RemoveDuplicatedVert<ScalarType>(VertPosMerged,FacesMerged);
