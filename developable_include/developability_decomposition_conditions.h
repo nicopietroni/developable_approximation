@@ -232,8 +232,7 @@ public:
         //     }
         // }
         // can't be parametrized in that case
-        if (
-            (!PatchM.isDiskLike(IndexPatch)) ||
+        if ((!PatchM.isDiskLike(IndexPatch)) ||
             (PatchM.NumBorders(IndexPatch) != 1) ||
             PatchM.HasSpikeCorner(IndexPatch) ||
             PatchM.HasConcaveCorner(IndexPatch) /*||
@@ -243,6 +242,18 @@ public:
             // PatchM.
             // PatchM.WriteStats(IndexPatch);
             DData.PerPatchHasParam[IndexPatch] = false;
+            if (saveDbg)
+            {
+                // if (!PatchM.isDiskLike(IndexPatch))std::cout<<"Not Disk Like"<<std::endl;
+                // if (PatchM.NumBorders(IndexPatch) != 1)std::cout<<"Not 1 Border"<<std::endl;
+                // if (PatchM.HasSpikeCorner(IndexPatch))std::cout<<"Has Spike"<<std::endl;
+                // if (PatchM.HasConcaveCorner(IndexPatch))std::cout<<"Has Concave"<<std::endl;
+                PatchM.WriteStats(IndexPatch);
+
+                std::string testUV = "UnsolvedPatch_" + std::to_string(IndexPatch) + ".obj";
+                WriteOBJ(testUV, PatchM.PData.SubPatchVertPos[IndexPatch], PatchM.PData.SubPatchFaces[IndexPatch]);
+                //exit(0);
+            }
             return;
         }
 
@@ -269,6 +280,7 @@ public:
         {
             std::string testUV = "UV_" + std::to_string(IndexPatch) + ".obj";
             WriteOBJ(testUV, UVPatch, PatchM.PData.SubPatchFaces[IndexPatch]);
+            //exit(0);
         }
 
         ScalarType dist = Geo::UVDistortion<ScalarType>::ComputeAvgDistortion(PatchM.PData.SubPatchVertPos[IndexPatch],
@@ -1060,7 +1072,16 @@ public:
         {
             if (PatchM.isEmpty(i))
                 continue;
+
+            // std::string testUV = "TestPatch_" + std::to_string(i) + ".obj";
+            // WriteOBJ(testUV, PatchM.PData.SubPatchVertPos[i], PatchM.PData.SubPatchFaces[i]);
+            //saveDbg=true;
             UpdatePatchData(PatchM, i);
+        //     DData.PerPatchRefinedPos3D[IndexPatch] = PatchM.PData.SubPatchVertPos[IndexPatch];
+        // DData.PerPatchRefinedUVs[IndexPatch] = UVPatch;
+        // DData.PerPatchRefinedFaces[IndexPatch] 
+           
+        //    exit(0);
         }
         // saveDbg=false;
     }
