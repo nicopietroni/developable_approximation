@@ -100,6 +100,10 @@ class BDistanceRulingSampler
     {
         auto MaxEl = std::max_element(DistSeq.begin(), DistSeq.end());
         ScalarType maxElement = (*MaxEl);
+        // degenerate (max zero): nothing to normalize, avoid the division by 0
+        // (a negative max is fine: the division also flips the sign)
+        if (maxElement == 0)
+            return;
         for (size_t i = 0; i < DistSeq.size(); i++)
             DistSeq[i] /= maxElement;
     }
@@ -172,12 +176,85 @@ class BDistanceRulingSampler
         {
             ScalarType CurrVal = Step0 + StepVal * i;
             std::vector<Geo::Point2<ScalarType>> InterpPos;
+            // all the crossings of the value: with a non monotone parameter
+            // there are several, the ruling is then the farthest pair (tested:
+            // taking a single ordered crossing, or forcing the parameter
+            // monotone, gives better results on some models and worse on
+            // others, so the original choice is kept)
             bool found = SampleAtValue(UVSeq, CombinedDist, CurrVal, InterpPos);
-            if (found)
-                SampledPos.push_back(InterpPos);
-            else
+            // if (found)
+            //     SampledPos.push_back(InterpPos);
+            // else
+            //     std::cout << "Value:" << CurrVal << std::endl;
+            // one entry per value (empty if not found): the samples of the two
+            // border chains are paired by value, skipping a value shifted them
+            if (!found)
                 std::cout << "Value:" << CurrVal << std::endl;
+            SampledPos.push_back(InterpPos);
         }
+    }
+
+public:
+    // the border parameters made monotone with the best L2 approximation
+    // (isotonic regression, pool adjacent violators) instead of using the
+    // raw ones, that cross the same value several times where the border
+    // goes back and forth (false: raw parameters, old behavior)
+    static bool &MonotoneParam()
+    {
+        // static bool monotone_param = true;
+        // (tested on 16, metro, vase: identical results, the non monotone
+        // parts are not where the rulings are sampled)
+        static bool monotone_param = false;
+        return monotone_param;
+    }
+
+    // the border parameter is only the arc length (no distance from the
+    // opposite sides): tested better on 16 and metro, fewer patches but a
+    // larger average error on the vase (false: old behavior)
+    static bool &ArcLengthParam()
+    {
+        static bool arc_length_param = false;
+        return arc_length_param;
+    }
+
+private:
+    // isotonic regression (non decreasing), then strictly increasing by a tiny
+    // step so that every value has a single crossing; extremes kept at 0 and 1
+    static void MakeMonotoneL2(std::vector<ScalarType> &vec)
+    {
+        if (vec.size() < 3)
+            return;
+        // pool adjacent violators
+        std::vector<ScalarType> BlockVal;
+        std::vector<int> BlockSize;
+        for (size_t i = 0; i < vec.size(); i++)
+        {
+            BlockVal.push_back(vec[i]);
+            BlockSize.push_back(1);
+            while ((BlockVal.size() > 1) &&
+                   (BlockVal[BlockVal.size() - 2] > BlockVal.back()))
+            {
+                ScalarType V1 = BlockVal.back();
+                int S1 = BlockSize.back();
+                BlockVal.pop_back();
+                BlockSize.pop_back();
+                ScalarType V0 = BlockVal.back();
+                int S0 = BlockSize.back();
+                BlockVal.back() = (V0 * S0 + V1 * S1) / (S0 + S1);
+                BlockSize.back() = S0 + S1;
+            }
+        }
+        size_t k = 0;
+        for (size_t b = 0; b < BlockVal.size(); b++)
+            for (int j = 0; j < BlockSize[b]; j++)
+                vec[k++] = BlockVal[b];
+        ScalarType delta = 1e-6 / vec.size();
+        for (size_t i = 1; i < vec.size(); i++)
+            if (vec[i] <= vec[i - 1])
+                vec[i] = vec[i - 1] + delta;
+        NormalizeDistances(vec);
+        vec[0] = 0;
+        vec.back() = 1;
     }
 
     static void makeMonotone(std::vector<ScalarType> &vec,
@@ -389,6 +466,17 @@ public:
         FinalD1[0] = 0;
         FinalD1.back() = 1;
 
+        if (ArcLengthParam())
+        {
+            FinalD0 = BorderLDist0;
+            FinalD1 = BorderLDist1;
+        }
+        if (MonotoneParam())
+        {
+            MakeMonotoneL2(FinalD0);
+            MakeMonotoneL2(FinalD1);
+        }
+
         // int StepNum=(MaxD0*0.5+MaxD1*0.5)/TargetStepSize;
         // StepNum=std::max(StepNum,MIN_STEPS);
         std::vector<std::vector<Geo::Point2<ScalarType>>> SampledPos0;
@@ -400,8 +488,13 @@ public:
         assert(SampledPos0.size() == SampledPos1.size());
         SampledSeg.clear();
 
-        for (size_t i = 0; i < SampledPos0.size(); i++)
+        // for (size_t i = 0; i < SampledPos0.size(); i++)
+        // {
+        for (size_t i = 0; i < std::min(SampledPos0.size(), SampledPos1.size()); i++)
         {
+            // value not found on one of the two chains
+            if (SampledPos0[i].empty() || SampledPos1[i].empty())
+                continue;
             Geo::Point2<ScalarType> P0, P1;
             ScalarType maxD = 0;
             for (size_t j = 0; j < SampledPos0[i].size(); j++)

@@ -195,7 +195,11 @@ void ParametrizeConformal()
     FixedV.clear();
     FixedUV.clear();
 
-    bool correct_param = Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(VertPos, Connectivity, VerPosUV);
+    // bool correct_param = Geo::UVMultiPatchParam<ScalarType>::LeastSquaresConformal(VertPos, Connectivity, VerPosUV);
+    // new library: one Parametrize with the type in the parameters
+    typename Geo::UVMultiPatchParam<ScalarType>::MultiPatchParameters MPParam;
+    MPParam.ParamType = Geo::UVUtils<ScalarType>::UVLSConformal;
+    bool correct_param = Geo::UVMultiPatchParam<ScalarType>::Parametrize(VertPos, Connectivity, VerPosUV, MPParam);
 
     if (correct_param)
     {
@@ -218,7 +222,11 @@ void ParametrizeARAP()
     FixedV.clear();
     FixedUV.clear();
 
-    bool correct_param = Geo::UVMultiPatchParam<ScalarType>::Arap(VertPos, Connectivity, VerPosUV);
+    // bool correct_param = Geo::UVMultiPatchParam<ScalarType>::Arap(VertPos, Connectivity, VerPosUV);
+    // new library: one Parametrize with the type in the parameters
+    typename Geo::UVMultiPatchParam<ScalarType>::MultiPatchParameters MPParam;
+    MPParam.ParamType = Geo::UVUtils<ScalarType>::UVArap;
+    bool correct_param = Geo::UVMultiPatchParam<ScalarType>::Parametrize(VertPos, Connectivity, VerPosUV, MPParam);
 
     if (correct_param)
     {
@@ -658,8 +666,28 @@ int main(int argc, char *argv[])
     Eigen::MatrixXd deformedVB;
     Eigen::MatrixXi deformedFB;
 
-    igl::readOBJ("../../test_data/vase-lion_0115_0207/vase-lion_layout.obj", originalVA, originalFA);
-    igl::readOBJ("../../test_data/vase-lion_0115_0207/vase-lion_developable.obj", deformedVB, deformedFB);
+    // igl::readOBJ("../../test_data/vase-lion_0115_0207/vase-lion_layout.obj", originalVA, originalFA);
+    // igl::readOBJ("../../test_data/vase-lion_0115_0207/vase-lion_developable.obj", deformedVB, deformedFB);
+    // the two meshes from the command line (the paths were fixed to one model,
+    // and a missing file crashed): original (e.g. <name>_layout.obj) and
+    // developable (e.g. <name>_developable.obj) as saved by the decomposer
+    if (argc < 3)
+    {
+        std::cout << "usage: developable_statistics original.obj developable.obj" << std::endl;
+        return 0;
+    }
+    std::string PathOriginal(argv[1]);
+    std::string PathDevelopable(argv[2]);
+    if ((!igl::readOBJ(PathOriginal, originalVA, originalFA)) || (originalFA.rows() == 0))
+    {
+        std::cout << "ERROR: cannot read " << PathOriginal << std::endl;
+        return 0;
+    }
+    if ((!igl::readOBJ(PathDevelopable, deformedVB, deformedFB)) || (deformedFB.rows() == 0))
+    {
+        std::cout << "ERROR: cannot read " << PathDevelopable << std::endl;
+        return 0;
+    }
 
     // Compare meshes and compute the Hausdorff distance
     CompareMeshesWithHausdorff(originalVA, originalFA, deformedVB, deformedFB);
@@ -667,7 +695,8 @@ int main(int argc, char *argv[])
         // PathMesh=std::string(argv[1]);
         // LoadMesh(PathMesh);
     // }
-    LoadMesh("../../test_data/vase-lion_0115_0207/vase-lion_developable.obj");
+    // LoadMesh("../../test_data/vase-lion_0115_0207/vase-lion_developable.obj");
+    LoadMesh(PathDevelopable);
     // Compute and print the length of the border edges
     ComputeBorderLength();
 

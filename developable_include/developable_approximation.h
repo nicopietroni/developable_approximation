@@ -58,6 +58,23 @@ public:
     bool BilaplacianBorder;
     ScalarType BendingSmoothWeight;
     bool AdaptiveBend;  
+    // if true the adaptive factor is inverted: stronger bending smoothness on
+    // the anisotropic patches (well defined rulings), weaker on the isotropic ones
+    bool AdaptiveBendInverse=false;
+    // NEW (final optimization): with WeightFixedConstr = 0 the patch corners
+    // had no constraint at all (not fixed, no anchor, no proximity, skipped by
+    // the border smoothing) and drifted, making a hook in the border near
+    // them; they are attracted to the target with this weight (0: old)
+    ScalarType WeightCornerProximity=0;
+    // NEW (final optimization): the border smoothing stencil does not cross
+    // the corners of the patch (it smoothed the corner away, pulling its
+    // neighbours); the T-junctions where the patch border goes straight are
+    // still crossed (false: old)
+    bool BorderSmoothStopAtCorners=false;
+    // the corners (fixed positions of the last Init), kept by FinalReproject
+    std::set<Geo::Point3<ScalarType> > CornerPosSet;
+    // border smoothing in FinalReproject, after the solve (true: old)
+    bool FinalReprojectSmoothBorder=false;
     
 private:
 
@@ -154,7 +171,8 @@ private:
                 {
                     Geo::LinearConstraint<ScalarType> Constr;
                     Constr.RHSide=TargetVertPos[i].V(j);
-                    Constr.Weight=WeightFixedConstr;
+                    // Constr.Weight=WeightFixedConstr;
+                    Constr.Weight=std::max(WeightFixedConstr,WeightCornerProximity);
                     Geo::VarTerm<ScalarType> Var(i,j,1);
                     Constr.LHSide.push_back(Var);
                     LinConstr.push_back(Constr);
@@ -306,6 +324,24 @@ private:
     //        }
     //    }
 
+    // the vertex Seq[Idx] of a patch border is a corner of the patch: one of
+    // the fixed positions where the border turns (a T-junction where the
+    // border goes straight is not a corner of this patch)
+    bool IsPatchCorner(const std::vector<int> &Seq, int Idx,
+                       const std::set<Geo::Point3<ScalarType> > &FixedPosSet) const
+    {
+        int SizeB=Seq.size();
+        Geo::Point3<ScalarType> P=TargetVertPos[Seq[Idx]];
+        if (FixedPosSet.count(P)==0)return false;
+        Geo::Point3<ScalarType> D0=TargetVertPos[Seq[(Idx+SizeB-1)%SizeB]]-P;
+        Geo::Point3<ScalarType> D1=TargetVertPos[Seq[(Idx+1)%SizeB]]-P;
+        ScalarType L0=D0.Norm(),L1=D1.Norm();
+        if ((L0==0)||(L1==0))return true;
+        ScalarType CosA=Geo::Dot(D0,D1)/(L0*L1);
+        // angle below 150 degrees
+        return (CosA>cos(150*M_PI/180));
+    }
+
     void AddBoundarySmoothConstr(const std::vector<Geo::Point3<ScalarType>> &FixedPos)
     {
         if (BilaplacianBorder)
@@ -337,17 +373,36 @@ private:
                     if (FixedPosSet.count(Pos1)>0)continue;
                     //if (FixedPosSet.count(Pos2)>0)continue;
 
+                    // a neighbour is a corner of this patch: the 5 vertex
+                    // stencil would cross it, the 3 vertex one ends on it
+                    bool Corner1=false,Corner3=false;
+                    if (BorderSmoothStopAtCorners)
+                    {
+                        Corner1=IsPatchCorner(BorderVIdx[i],Ind1,FixedPosSet);
+                        Corner3=IsPatchCorner(BorderVIdx[i],Ind3,FixedPosSet);
+                    }
+                    if (Corner1&&Corner3)continue;
+
                     for (size_t c=0;c<3;c++)
                     {
                         Geo::LinearConstraint<ScalarType> Constr;
                         Constr.Weight=WeightBorderSmooth;
 
                         ScalarType TotW=0;
+                        if (Corner1||Corner3)
+                        {
+                            Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd1,c,0.5));
+                            Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd2,c,-1));
+                            Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd3,c,0.5));
+                        }
+                        else
+                        {
                         Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd0,c,0.1));
                         Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd1,c,0.4));
                         Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd2,c,-1));
                         Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd3,c,0.4));
                         Constr.LHSide.push_back(Geo::VarTerm<ScalarType>(VInd4,c,0.1));
+                        }
                         Constr.RHSide=0;
                         LinConstr.push_back(Constr);
                         numAdd++;
@@ -452,8 +507,14 @@ private:
             for (size_t c=0;c<3;c++)
             {
                 Geo::LinearConstraint<ScalarType> Constr;
+                // if (AdaptiveBend)
+                //     Constr.Weight=BendingSmoothWeight*BendingConstr[i].Weight;
                 if (AdaptiveBend)
-                    Constr.Weight=BendingSmoothWeight*BendingConstr[i].Weight;
+                {
+                    ScalarType AdaptW=BendingConstr[i].Weight;
+                    if (AdaptiveBendInverse)AdaptW=1-AdaptW;
+                    Constr.Weight=BendingSmoothWeight*AdaptW;
+                }
                 else
                     Constr.Weight=BendingSmoothWeight;
 
@@ -561,6 +622,7 @@ public:
     {
         InitHasDevelopConstr();
         LinConstr.clear();
+        CornerPosSet=std::set<Geo::Point3<ScalarType> >(ToFixPos.begin(),ToFixPos.end());
         
         // std::cout<<"Check 0"<<std::endl;
         // if (!CheckLinearConstr())exit(0);
@@ -1101,6 +1163,11 @@ public:
         }
 
         Geo::getBorderVert(ConnectivityMesh,IsB);
+        // NEW: the border smoothing after the solve is off by default: it
+        // moved the vertices next to the corners after the solve (V next to
+        // the corners, or a spike / step if the corners were excluded); the
+        // border is already smoothed inside the solve (WeightBorderSmooth)
+        if (!FinalReprojectSmoothBorder)SmoothNum=0;
         for (int s=0;s<SmoothNum;s++)
         {
             std::vector<Geo::Point3<ScalarType> > NewSolvedPos=SolvedVertPos;
@@ -1111,6 +1178,10 @@ public:
 
                 Geo::Point3<ScalarType> PTarg=TargetVertPos[i];
                 if(ConstrP.count(PTarg)>0)continue;
+                // NEW: the corners are not smoothed (their neighbours are on
+                // the sides of different patches: the average pulled the
+                // corner inside and the border made a kink next to it)
+                if(CornerPosSet.count(PTarg)>0)continue;
                 Geo::Point3<ScalarType> Avg(0,0,0);
                 if (PosNeigh[PTarg].size()<2)continue;
 
@@ -1141,6 +1212,30 @@ public:
             SolvedVertPos=NewSolvedPos;
 
         }
+
+        // // NEW: the corners (not smoothed above, the average made a V next to
+        // // them) follow their border neighbours with the same displacement:
+        // // kept fixed they stuck out of the moved border as a spike
+        // {
+        // std::vector<Geo::Point3<ScalarType> > NewSolvedPos=SolvedVertPos;
+        // for (size_t i=0;i<TargetVertPos.size();i++)
+        // {
+        // if (!IsB[i])continue;
+        // Geo::Point3<ScalarType> PTarg=TargetVertPos[i];
+        // if(CornerPosSet.count(PTarg)==0)continue;
+        // if (PosNeigh[PTarg].size()==0)continue;
+        // Geo::Point3<ScalarType> AvgMove(0,0,0);
+        // for (size_t j=0;j<PosNeigh[PTarg].size();j++)
+        // {
+        // int IndexN=PosNeigh[PTarg][j];
+        // AvgMove+=SolvedVertPos[IndexN]-TargetVertPos[IndexN];
+        // }
+        // AvgMove/=PosNeigh[PTarg].size();
+        // NewSolvedPos[i]=PTarg+AvgMove;
+        // }
+        // SolvedVertPos=NewSolvedPos;
+        // }
+        // (not needed without the border smoothing after the solve)
 
         //WriteOBJ("de.obj",SolvedVertPos,ConnectivityMesh);
         DevelopableRemesh<ScalarType>::ReprojectOnRuling(SolvedVertPos,DevelopEdges);

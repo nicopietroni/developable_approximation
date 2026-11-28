@@ -10,7 +10,9 @@
 #include <point2.h>
 #include <point3.h>
 #include <set>
-#include <sys/_types/_size_t.h>
+// #include <sys/_types/_size_t.h>
+// macOS-only private header, size_t comes from the standard one
+#include <cstddef>
 #include <utility>
 #include <vector>
 #include "tangent_space_smooth.h"

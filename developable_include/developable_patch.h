@@ -9,6 +9,7 @@
 #include <Space_Query/triangle_grid_2D.h>
 #include <Space_Query/segment_grid_2D.h>
 #include <Space_Query/triangle_grid_3D.h>
+#include <Space_Query/point_grid_3D.h>
 
 #include <mesh_refine.h>
 #include <mesh_functions.h>
@@ -1126,7 +1127,24 @@ public:
         //        if (chosenGroup==-1)
         //            chosenGroup=0;
 
-        assert(chosenGroup >= 0);
+        // assert(chosenGroup >= 0);
+        // assert(chosenGroup < SegmentsGroups.size());
+        // (on very small patches the Border sampler can find no ruling at all:
+        // chosenGroup stayed -1 and in release SegmentsGroups[-1] crashed with
+        // bad_alloc; try the stochastic sampler, otherwise no rulings)
+        if (chosenGroup < 0)
+        {
+            if (SType != STStochastic)
+            {
+                SampleSegByInterpolate(VertPos3D, VertPosUV, Faces, CrossUV, CornersIDX,
+                                       StepSize, SelectedSeg, STStochastic, printDBG);
+                return;
+            }
+            std::cout << "WARNING: no ruling found on a patch of " << Faces.size()
+                      << " faces" << std::endl;
+            SelectedSeg.clear();
+            return;
+        }
         assert(chosenGroup < SegmentsGroups.size());
         SelectedSeg = SegmentsGroups[chosenGroup];
     }
@@ -1504,9 +1522,20 @@ public:
                                        const std::vector<std::pair<int, int>> &NewEdges,
                                        const ScalarType &AvgAni,
                                        // const ScalarType StepSize,
-                                       std::vector<BendingConstr> &BendingPenalty)
+                                       std::vector<BendingConstr> &BendingPenalty,
+                                       // optional: the patch before the refinement
+                                       // with the per face anisotropy, to weight
+                                       // each constraint with the anisotropy where
+                                       // its central ruling passes
+                                       const std::vector<Geo::Point2<ScalarType>> *AniUV = NULL,
+                                       const std::vector<std::vector<int>> *AniFaces = NULL,
+                                       const std::vector<ScalarType> *AniFaceQ = NULL)
     {
         ScalarType MaxAni = 0.4;
+        const bool LocalAni = ((AniUV != NULL) && (AniFaces != NULL) && (AniFaceQ != NULL));
+        Geo::TriangleSpatialIndex2D<ScalarType> AniIndex2D;
+        if (LocalAni)
+            AniIndex2D.Init(*AniUV, *AniFaces);
         BendingPenalty.clear();
 
         Geo::SegmentSpatialIndex2D<ScalarType> SegIndex2D;
@@ -1634,9 +1663,29 @@ public:
             assert(IntIdx2 < ExtremeV.size());
             BConstr.E[2] = ExtremeV[IntIdx2];
             BConstr.UpdateAlpha(VertPosUV);
-            BConstr.Weight = std::max((MaxAni - AvgAni), (ScalarType)0) / MaxAni;
+            // BConstr.Weight = std::max((MaxAni - AvgAni), (ScalarType)0) / MaxAni;
+            // (one weight for the whole patch, from the average anisotropy)
+            ScalarType CurrAni = AvgAni;
+            if (LocalAni)
+            {
+                int FaceIn = -1;
+                Geo::Point3<ScalarType> Bary;
+                bool found = AniIndex2D.FirstTrianglesOverPoint(*AniUV, *AniFaces, Ori[i], FaceIn, Bary);
+                if (found && (FaceIn >= 0) && (FaceIn < (int)AniFaceQ->size()))
+                    CurrAni = (*AniFaceQ)[FaceIn];
+            }
+            BConstr.Weight = std::max((MaxAni - CurrAni), (ScalarType)0) / MaxAni;
             BendingPenalty.push_back(BConstr);
         }
+    }
+
+    // adaptive bending weight from the anisotropy where each ruling passes
+    // (false: one weight per patch from its average anisotropy, old behavior)
+    static bool &LocalAdaptiveBend()
+    {
+        // static bool local_adaptive_bend = true;
+        static bool local_adaptive_bend = false;
+        return local_adaptive_bend;
     }
 
     static void RefinePatch(std::vector<Geo::Point3<ScalarType>> &VertPos3D,
@@ -1690,12 +1739,30 @@ public:
             PolyL.back().push_back(CurrS.P(1));
         }
 
+        // the patch before the refinement, with the anisotropy of each face
+        // (CrossUV is per face), for the local adaptive bending weights
+        std::vector<Geo::Point2<ScalarType>> AniUV;
+        std::vector<std::vector<int>> AniFaces;
+        std::vector<ScalarType> AniFaceQ;
+        if (LocalAdaptiveBend() && (CrossUV.size() == Faces.size()))
+        {
+            AniUV = VertPosUV;
+            AniFaces = Faces;
+            for (size_t i = 0; i < CrossUV.size(); i++)
+                AniFaceQ.push_back(CrossUV[i].Q);
+        }
+
         RefineMesh<ScalarType>::SplitMeshWithUVPolylines(VertPos3D, VertPosUV,
                                                          Faces, PolyL,
                                                          NewEdges, 0, false);
         // then retrieve the edges
 
-        FindBendingConstraints(VertPosUV, Faces, SelectedSeg, NewEdges, AvgQ, BendingConstr);
+        // FindBendingConstraints(VertPosUV, Faces, SelectedSeg, NewEdges, AvgQ, BendingConstr);
+        if (AniFaceQ.size() > 0)
+            FindBendingConstraints(VertPosUV, Faces, SelectedSeg, NewEdges, AvgQ, BendingConstr,
+                                   &AniUV, &AniFaces, &AniFaceQ);
+        else
+            FindBendingConstraints(VertPosUV, Faces, SelectedSeg, NewEdges, AvgQ, BendingConstr);
     }
 
     static void MakeConsistentAlongEdges(std::vector<Geo::Point3<ScalarType>> &VertPos,
@@ -1734,25 +1801,76 @@ public:
             std::map<Geo::Segment3<ScalarType>, Geo::Point3<ScalarType>> SplitSeg;
 
             // then find place to split
-            for (size_t i = 0; i < bordervIDX.size(); i++)
+            // for (size_t i = 0; i < bordervIDX.size(); i++)
+            // {
+            //     assert(bordervIDX[i] >= 0);
+            //     assert(bordervIDX[i] < VertPosMerged.size());
+            //     Geo::Point3<ScalarType> CurrP = VertPosMerged[bordervIDX[i]];
+            //     for (size_t j = 0; j < BorderESeg.size(); j++)
+            //     {
+            //         Geo::Segment3<ScalarType> curr_s = BorderESeg[j];
+            //         curr_s.Sort();
+            //         if (curr_s.P(0) == CurrP)
+            //             continue;
+            //         if ((curr_s.P(0)-CurrP).Norm()<DistThr)continue;
+            //         if ((curr_s.P(1)-CurrP).Norm()<DistThr)continue;
+            //         if (curr_s.P(1) == CurrP)
+            //             continue;
+            //         ScalarType currD = Geo::Distance(curr_s, CurrP);
+            //         if (currD > DistThr)
+            //             continue;
+            //         SplitSeg[curr_s] = CurrP;
+            //     }
+            // }
+            // the loop above is O(border vertices x border edges): border
+            // vertices are now indexed in a grid and each segment only tests
+            // the ones in its (inflated) bounding box.
+            // BorderPos follows the bordervIDX order and PointsInBox returns
+            // sorted indices, so keeping the last valid candidate gives the
+            // same result as the original loop (where the last one wins)
+            if (bordervIDX.size() > 0)
             {
-                assert(bordervIDX[i] >= 0);
-                assert(bordervIDX[i] < VertPosMerged.size());
-                Geo::Point3<ScalarType> CurrP = VertPosMerged[bordervIDX[i]];
+                std::vector<Geo::Point3<ScalarType>> BorderPos;
+                for (size_t i = 0; i < bordervIDX.size(); i++)
+                {
+                    assert(bordervIDX[i] >= 0);
+                    assert(bordervIDX[i] < VertPosMerged.size());
+                    BorderPos.push_back(VertPosMerged[bordervIDX[i]]);
+                }
+                Geo::PointSpatialIndex<ScalarType> BorderGrid;
+                BorderGrid.Init(BorderPos);
+
+                std::vector<int> Candidates;
                 for (size_t j = 0; j < BorderESeg.size(); j++)
                 {
                     Geo::Segment3<ScalarType> curr_s = BorderESeg[j];
                     curr_s.Sort();
-                    if (curr_s.P(0) == CurrP)
-                        continue;
-                    if ((curr_s.P(0)-CurrP).Norm()<DistThr)continue;
-                    if ((curr_s.P(1)-CurrP).Norm()<DistThr)continue;
-                    if (curr_s.P(1) == CurrP)
-                        continue;
-                    ScalarType currD = Geo::Distance(curr_s, CurrP);
-                    if (currD > DistThr)
-                        continue;
-                    SplitSeg[curr_s] = CurrP;
+
+                    Geo::Box3<ScalarType> SegBox;
+                    SegBox.Set(curr_s.P(0));
+                    SegBox.Add(curr_s.P(1));
+                    SegBox.Inflate(DistThr);
+                    BorderGrid.PointsInBox(BorderPos, SegBox, Candidates);
+
+                    int LastValid = -1;
+                    for (size_t k = 0; k < Candidates.size(); k++)
+                    {
+                        Geo::Point3<ScalarType> CurrP = BorderPos[Candidates[k]];
+                        if (curr_s.P(0) == CurrP)
+                            continue;
+                        if ((curr_s.P(0) - CurrP).Norm() < DistThr)
+                            continue;
+                        if ((curr_s.P(1) - CurrP).Norm() < DistThr)
+                            continue;
+                        if (curr_s.P(1) == CurrP)
+                            continue;
+                        ScalarType currD = Geo::Distance(curr_s, CurrP);
+                        if (currD > DistThr)
+                            continue;
+                        LastValid = Candidates[k];
+                    }
+                    if (LastValid >= 0)
+                        SplitSeg[curr_s] = BorderPos[LastValid];
                 }
             }
 

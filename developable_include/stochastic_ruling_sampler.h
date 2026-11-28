@@ -108,6 +108,98 @@ class StochasticSampler
         return Interp_dir;
     }
 
+    // static void AddGreedyByDist(const Geo::Segment2<ScalarType> &Seg0,
+    //                             const Geo::Segment2<ScalarType> &Seg1,
+    //                             const ScalarType &TargetD,
+    //                             std::vector<Geo::Segment2<ScalarType>> &CandidateSeg)
+    // {
+    //     std::vector<bool> Selected(CandidateSeg.size(), false);
+    //     std::vector<bool> Discarded(CandidateSeg.size(), false);
+    //     std::vector<Geo::Segment2<ScalarType>> TestSeg;
+    //     std::vector<Geo::Segment2<ScalarType>> TestSeg0;
+    //     TestSeg0.push_back(Seg0);
+    //     TestSeg0.push_back(Seg1);
+
+    //     // find the first one
+    //     ScalarType maxDist0 = 0;
+    //     int bestIdx0 = -1;
+    //     for (int i = 0; i < (int)CandidateSeg.size(); i++)
+    //     {
+    //         ScalarType CurrD = MaxSegDist(CandidateSeg[i], TestSeg0);
+    //         if (CurrD < maxDist0)
+    //             continue;
+    //         bestIdx0 = i;
+    //         maxDist0 = CurrD;
+    //     }
+    //     assert(bestIdx0 >= 0);
+    //     Selected[bestIdx0] = true;
+    //     TestSeg.push_back(CandidateSeg[bestIdx0]);
+
+    //     // find the first one
+    //     bool has_added = false;
+    //     do
+    //     {
+    //         // get the next to add
+    //         ScalarType maxDist = 0;
+    //         int bestIdx = -1;
+
+    //         has_added = false;
+    //         for (int i = 0; i < (int)CandidateSeg.size(); i++)
+    //         {
+    //             if (Selected[i])
+    //                 continue;
+    //             if (Discarded[i])
+    //                 continue;
+    //             ScalarType CurrD = MaxSegDist(CandidateSeg[i], TestSeg); // DistanceSeg(CandidateSeg[i],TestSeg);//
+    //             if (CurrD < TargetD)
+    //             {
+    //                 Discarded[i] = true;
+    //                 continue;
+    //             }
+    //             if (CurrD < maxDist)
+    //                 continue;
+    //             if (IntersectSeg(CandidateSeg[i], TestSeg))
+    //             {
+    //                 Discarded[i] = true;
+    //                 continue;
+    //             }
+
+    //             bestIdx = i;
+    //             maxDist = CurrD;
+    //         }
+
+    //         // std::cout<<"DIst:"<<maxDist<<std::endl;
+    //         // std::cout<<"bestIdx:"<<bestIdx<<std::endl;
+    //         // std::cout<<"Target D:"<<TargetD<<std::endl;
+
+    //         if ((bestIdx != -1) && (maxDist > TargetD))
+    //         // if (bestIdx!=-1)
+    //         {
+    //             Selected[bestIdx] = true;
+    //             TestSeg.push_back(CandidateSeg[bestIdx]);
+    //             has_added = true;
+    //         }
+
+    //     } while (has_added);
+
+    //     std::vector<Geo::Segment2<ScalarType>> Filtered_Seg;
+    //     for (size_t i = 0; i < Selected.size(); i++)
+    //     {
+    //         if (!Selected[i])
+    //             continue;
+    //         Filtered_Seg.push_back(CandidateSeg[i]);
+    //     }
+    //     //        std::cout<<"Initial:"<<CandidateSeg.size()<<std::endl;
+    //     //        std::cout<<"Filtered:"<<Filtered_Seg.size()<<std::endl;
+    //     CandidateSeg = Filtered_Seg;
+    // }
+
+    // incremental version of the greedy selection above (same result):
+    // MaxSegDist against a set is the minimum over the set, so the per
+    // candidate minimum is cached and updated only with the last selected
+    // segment; for the same reason a candidate that is not discarded does
+    // not intersect the already tested selected segments, so only the new
+    // ones are tested. O(N*K) instead of O(N*K^2)
     static void AddGreedyByDist(const Geo::Segment2<ScalarType> &Seg0,
                                 const Geo::Segment2<ScalarType> &Seg1,
                                 const ScalarType &TargetD,
@@ -135,10 +227,24 @@ class StochasticSampler
         Selected[bestIdx0] = true;
         TestSeg.push_back(CandidateSeg[bestIdx0]);
 
-        // find the first one
+        // cached distance of each candidate to the selected set
+        std::vector<ScalarType> MinDistSel(CandidateSeg.size(),
+                                           std::numeric_limits<ScalarType>::max());
+        // number of selected segments already tested for intersection
+        std::vector<size_t> IntersectTested(CandidateSeg.size(), 0);
+
         bool has_added = false;
         do
         {
+            // update the cached distance with the last selected segment
+            const Geo::Segment2<ScalarType> &LastSel = TestSeg.back();
+            for (int i = 0; i < (int)CandidateSeg.size(); i++)
+            {
+                if (Selected[i] || Discarded[i])
+                    continue;
+                MinDistSel[i] = std::min(MinDistSel[i], MaxSegDist(CandidateSeg[i], LastSel));
+            }
+
             // get the next to add
             ScalarType maxDist = 0;
             int bestIdx = -1;
@@ -150,7 +256,7 @@ class StochasticSampler
                     continue;
                 if (Discarded[i])
                     continue;
-                ScalarType CurrD = MaxSegDist(CandidateSeg[i], TestSeg); // DistanceSeg(CandidateSeg[i],TestSeg);//
+                ScalarType CurrD = MinDistSel[i];
                 if (CurrD < TargetD)
                 {
                     Discarded[i] = true;
@@ -158,22 +264,28 @@ class StochasticSampler
                 }
                 if (CurrD < maxDist)
                     continue;
-                if (IntersectSeg(CandidateSeg[i], TestSeg))
+
+                // test only the selected segments not tested yet
+                bool intersect = false;
+                ScalarType lambda = 0;
+                for (size_t j = IntersectTested[i]; j < TestSeg.size(); j++)
+                    if (Geo::Intersect(CandidateSeg[i], TestSeg[j], lambda))
+                    {
+                        intersect = true;
+                        break;
+                    }
+                if (intersect)
                 {
                     Discarded[i] = true;
                     continue;
                 }
+                IntersectTested[i] = TestSeg.size();
 
                 bestIdx = i;
                 maxDist = CurrD;
             }
 
-            // std::cout<<"DIst:"<<maxDist<<std::endl;
-            // std::cout<<"bestIdx:"<<bestIdx<<std::endl;
-            // std::cout<<"Target D:"<<TargetD<<std::endl;
-
             if ((bestIdx != -1) && (maxDist > TargetD))
-            // if (bestIdx!=-1)
             {
                 Selected[bestIdx] = true;
                 TestSeg.push_back(CandidateSeg[bestIdx]);
@@ -189,8 +301,6 @@ class StochasticSampler
                 continue;
             Filtered_Seg.push_back(CandidateSeg[i]);
         }
-        //        std::cout<<"Initial:"<<CandidateSeg.size()<<std::endl;
-        //        std::cout<<"Filtered:"<<Filtered_Seg.size()<<std::endl;
         CandidateSeg = Filtered_Seg;
     }
 

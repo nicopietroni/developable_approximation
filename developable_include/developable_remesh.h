@@ -409,7 +409,10 @@ public:
                 std::cout << "Size Vert " << NewVertLoc.size() << std::endl;
                 std::cout << "Size Faces " << NewFacesLoc.size() << std::endl;
                 WriteOBJ("TestErrorRem.obj", NewVertLoc, NewFacesLoc);
-                exit(0);
+                // exit(0);
+                // keep the original tessellation of this component (fallback
+                // above) instead of stopping the whole program
+                std::cout << "keeping the original tessellation" << std::endl;
             }
 
             std::vector<Geo::Point3<ScalarType>> SubMeshFaceN, SubMeshVertN;

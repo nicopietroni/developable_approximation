@@ -1,3 +1,5 @@
+#include <thread>
+#include <mesh_symmetry.h>
 #include "imgui.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl2.h"
@@ -59,6 +61,7 @@
 #include <chrono>
 #include <ctime>
 #include <field_graph/mesh_preprocess.h>
+#include <field_graph/gaussian_curvature_condition.h>
 #include <filesystem>
 #include <iomanip>
 #include <plane3.h>
@@ -105,7 +108,8 @@ bool has_init_patches = false;
 bool DrawTangentNode = false;
 bool DrawExitNode = false;
 bool DrawCorners = false;
-bool DrawSelectedPaths = true;
+// bool DrawSelectedPaths = true;
+bool DrawSelectedPaths = false; // the patch sides are shown instead (Debug)
 bool DrawSides = false;
 bool showInitialMeshing = false;
 
@@ -114,6 +118,20 @@ bool showCompare = false;
 bool showRefined = false;
 bool showDevelopableConstraints = false;
 bool showRemeshedDevelopable = false;
+
+// what is shown: 0 initial mesh, 1 ruled surface, 2 UV arrangement (the
+// show* flags above are set from it every frame, see SetRenderBar)
+int ViewMode = 0;
+// rulings drawn in the ruled surface and UV views
+bool ShowRulings = true;
+// field (cross and singularities) in the initial mesh view
+// bool ShowField = true;
+bool ShowField = false; // off by default
+// sides of the patches in the initial mesh view (when decomposed)
+// bool ShowPatchSides = true;
+bool ShowPatchSides = false; // removed from the Render window
+// singularities in the initial mesh view
+bool ShowSingularities = false;
 
 // [Win32] Our example includes a copy of glfw3.lib pre-compiled with VS2010 to
 // maximize ease of testing and compatibility with old VS compilers. To link
@@ -167,6 +185,11 @@ std::vector<Geo::Point3<ScalarType>> FaceNormalsRefinedTarget;
 std::vector<Geo::Point3<ScalarType>> VertNormalsRefinedTarget;
 std::vector<Geo::Point3<ScalarType>> RefinedFacesColor;
 std::vector<Geo::Point3<ScalarType>> RemeshedFacesColor;
+// color of the ruled surface (also used in the UV arrangement):
+// 0 uniform, 1 by patch, 2 distance from the original mesh
+int RuledCol = 0;
+int OldRuledCol = -1;
+Geo::Point3<ScalarType> ruled_mesh_color(0.75, 0.88, 0.8);
 
 // REMESHED MESH
 // std::vector<std::vector<int> > NextFRefinedSolved,NextERefinedSolved;
@@ -228,6 +251,39 @@ ScalarType OldMaxDevErr = MaxDevErr;
 
 Geo::SingleSingularityCondition<ScalarType> SingleSingCond;
 Geo::MathchSingularityCondition<ScalarType> MatchSingCond;
+// mandatory topological condition: developable patches must be disks,
+// the final removal (remove_unsolved) only checks mandatory conditions
+Geo::DiskLikeCondition<ScalarType> DiskCond;
+// print number of paths/patches every ProgressEvery added/removed paths
+// during the decomposition (<=0 disables it)
+int ProgressEvery = 10;
+// when removing a path the developability is solved only on the touched
+// patches plus LocalUpdateRings rings of neighbours (-1 = whole mesh)
+// int LocalUpdateRings = -1;
+int LocalUpdateRings = 1;
+// GUI: local (rings) or global update of the developability condition
+bool LocalSolve = true;
+int LocalSolveRings = 1;
+// update/check the conditions one at a time when removing a path, stopping at
+// the first that fails (same decisions, cheap conditions skip the costly ones)
+// // bool EarlyRejectConditions = true;
+// bool EarlyRejectConditions = false; // old behaviour, "Early Reject" in the GUI
+// (removed: it was a decomposer option, the decomposer is back to the original)
+// relax the paths after the decomposition (PathRelaxation): smoother
+// boundaries and lower max error, same number of patches
+// bool RelaxPaths = false; // old behaviour, -relax or the GUI to enable it
+bool RelaxPaths = true; // -norelax or the GUI to disable it
+// smoothing steps around each added path (dynamic smoothing)
+int DynSmoothSteps = 5;
+// optional condition on the total absolute Gaussian curvature of a patch
+bool gauss_cond = false;
+bool old_gauss_cond = gauss_cond;
+float MaxGaussCurv = 90; // degrees
+float old_MaxGaussCurv = MaxGaussCurv;
+Geo::GaussianCurvatureCondition<ScalarType> GaussCond;
+// per patch ARAP stops when converged (relative to the UV bbox),
+// 0 = always 100 iterations (old behaviour)
+double ArapConvergenceThr = 0;
 ScalarType max_uvDist = 0.07;
 
 Geo::UVCondition<ScalarType>::UVType uv_type =
@@ -262,7 +318,8 @@ ScalarType final_ruling_constant = 0.5;
 
 Geo::Plane3<ScalarType> SymmetryPlane;
 
-bool ShowSymmPlane = false;
+// bool ShowSymmPlane = false;
+bool ShowSymmPlane = true; // drawn only with the symmetry on
 bool Symmetrize = false;
 bool RemeshRuling = false;
 
@@ -272,18 +329,34 @@ std::vector<Geo::Point2<ScalarType>> UVSolvedMesh;
 std::vector<Geo::Point2<ScalarType>> UVRefinedMesh;
 std::vector<Geo::Point2<ScalarType>> UVSolvedRefinedMesh;
 std::vector<Geo::Point2<ScalarType>> UVSolvedRemeshedMesh;
+// the rulings in the UV of the remeshed mesh (the one shown with Show UV)
+std::vector<Geo::Point2<ScalarType>> RulingUVPos;
+std::vector<std::pair<int, int>> RulingUVEdges;
 
 bool HasUVMapping = false;
-bool EtractSVG = true;
+// bool EtractSVG = true;
+bool EtractSVG = false; // the SVG is saved with the button (-svg in batch)
 double elapsed_time = 0;
 std::string commandLine;
 
 float SmoothVal = 0;
 
 // stuff for Voronoi and VSA Partitioning
-int RulingModeOpt = 0;
+// int RulingModeOpt = 0;
+int RulingModeOpt = 1; // Border by default
+// bending experiments from command line (-1 = keep the condition default)
+float OptBendCLI = -1;
+int OptAdaptCLI = -1;
+int FinAdaptCLI = -1;
 int RulingModeFinal = 1;
-int IteOpt = 3;
+// int IteOpt = 3;
+// int IteOpt = 10; // max iterations (stops before when converged)
+// (tested 10: the solution does not converge, every step moves it by
+// 0.3-0.5% of the diagonal and the error grows, so 3 as before)
+int IteOpt = 3; // max iterations (stops before when converged)
+// convergence of the final iterations: max move of the solved vertices
+// between two steps, as fraction of the bbox diagonal (<= 0: all the steps)
+ScalarType IteConvergenceThr = 0.001;
 
 // #define COMPARE
 #ifdef COMPARE
@@ -342,8 +415,20 @@ void ReinitializeData() {
 
   // REFINED MESH
   DevCond.DData.Clear();
+  // also the target of the last global update (previous run)
+  DevCond.TargetPos3D.clear();
+  DevCond.TargetFeatures3D.clear();
   PatchM.Reset();
+  // PathSampl.ClearSampledPaths();
+  // PathSampl.SelectedPaths.clear();
+  // Reset() is back in CrossPathSampling: clearing only the paths left the
+  // parameters changed by the decomposer in the previous run (PType,
+  // force_direct, MaxCrossJump, ...) and the results of two consecutive runs
+  // were different
   PathSampl.Reset();
+  // filled by RemoveSymmetryLineIfPossible: stale indices in the next run
+  // (assert in CompactData, crash in release)
+  PDeco.FixedPaths.clear();
 
   NextFRefinedSolved.clear();
   NextERefinedSolved.clear();
@@ -370,19 +455,45 @@ void InitSymmetryPlane() {
   SymmetryPlane.Init(Center, Dir);
 }
 
-void ReupdateDevelopFromScratch(bool reUpdpatch);
+// void ReupdateDevelopFromScratch(bool reUpdpatch);
+// returns true if the developable result has been updated
+bool ReupdateDevelopFromScratch(bool reUpdpatch);
+
+// true: the symmetry line is removed only where the merged patches satisfy
+// the developability (false: old behavior, removed whatever the error)
+bool SymmetryCheckDev = true;
 
 void RemoveSymmetryLineIfPossible() {
   std::cout << "Removing Symmetry " << std::endl;
   for (size_t i = 0; i < PathSampl.SelectedPaths.size() - 1; i++)
     PDeco.FixedPaths.insert(i);
 
-  DevCond.MaxErr = std::numeric_limits<ScalarType>::max();
+  ScalarType OldMaxErr = DevCond.MaxErr;
+  // OLD: the symmetry line was removed whatever the developability error
+  // (only the topological conditions could keep it), so the patches merged
+  // across the line were never checked and the final solve had to fix them
+  // DevCond.MaxErr = std::numeric_limits<ScalarType>::max();
+  if (SymmetryCheckDev) {
+    // NEW: the conditions are computed again on the whole reassembled mesh
+    // (the data of the half mesh are not valid anymore) and the symmetry line
+    // (and, after the split, its pieces) is removed only where the merged
+    // patches are still developable
+    std::cout << "Updating the conditions on the reassembled mesh" << std::endl;
+    DevCond.DData.Clear();
+    PDeco.UpdateAllUnsolvedPatches();
+  } else
+    DevCond.MaxErr = std::numeric_limits<ScalarType>::max();
+  int NumPath0 = PathSampl.SelectedPaths.size();
   PDeco.RemovePaths();
 
   // if (PDeco.split_removal)
   PDeco.RemoveSplitted(false);
   // ReupdateDevelopFromScratch();
+  // restore the threshold: it remained infinite (the error coloring printed
+  // MinVal = 1.8e308) until the next DevCond.Init
+  DevCond.MaxErr = OldMaxErr;
+  std::cout << "Symmetry line: " << NumPath0 << " -> "
+            << PathSampl.SelectedPaths.size() << " paths" << std::endl;
 }
 
 void UpdateClusterFacesFromPatchM() {
@@ -408,25 +519,30 @@ void ParametrizeSolved() {
                           FaceCluster);
   //RemoveUnfererencedVert(SplitVertPos,SplitConnectivity);
 
+  // a component that cannot be parametrized (degenerate triangles of the
+  // refinement, ...) gets a planar projection instead of stopping the program
+  Geo::UVMultiPatchParam<ScalarType>::MultiPatchParameters MPParam;
+  MPParam.exit_on_failure = false;
+
   std::cout<<"* Parametrizing Original"<<std::endl;
   // WriteOBJ("./testPara.obj",SplitVertPos,SplitConnectivity);
   // WriteOBJ("./testSolved.obj",SolvedVertPos,SolvedFaces);
   
-  Geo::UVMultiPatchParam<ScalarType>::Parametrize(SplitVertPos,SplitConnectivity, UVMesh);
+  Geo::UVMultiPatchParam<ScalarType>::Parametrize(SplitVertPos,SplitConnectivity, UVMesh, MPParam);
   
   std::cout<<"* Parametrizing Solved"<<std::endl;
   Geo::UVMultiPatchParam<ScalarType>::Parametrize(SolvedVertPos, SolvedFaces,
-                                                  UVSolvedMesh);
+                                                  UVSolvedMesh, MPParam);
 
   std::cout<<"* Parametrizing Refined Original"<<std::endl;
   Geo::UVMultiPatchParam<ScalarType>::Parametrize(
       DevCond.DData.RefinedTargetPos3D, DevCond.DData.RefinedFaces,
-      UVRefinedMesh);
+      UVRefinedMesh, MPParam);
 
   std::cout<<"* Parametrizing Refined Solved"<<std::endl;
   Geo::UVMultiPatchParam<ScalarType>::Parametrize(
       DevCond.DData.RefinedSolvedPos3D, DevCond.DData.RefinedFaces,
-      UVSolvedRefinedMesh);
+      UVSolvedRefinedMesh, MPParam);
 
   RemoveDegenerateConnectivityTriangles<ScalarType>(
       RemeshedSolvedVertPos, RemeshedSolvedFaces, FaceNormalsRemeshedSolved);
@@ -440,13 +556,66 @@ void ParametrizeSolved() {
 
   std::cout<<"* Parametrizing Remeshed"<<std::endl;
   Geo::UVMultiPatchParam<ScalarType>::Parametrize(
-      RemeshedSolvedVertPos, RemeshedSolvedFaces, UVSolvedRemeshedMesh);
+      RemeshedSolvedVertPos, RemeshedSolvedFaces, UVSolvedRemeshedMesh, MPParam);
   
   std::cout<<"DONE!"<<std::endl;
 
 
   TriMeshBoxUV.Init(UVSolvedRemeshedMesh);
   std::cout<<"Done UVBox!"<<std::endl;
+
+  // the rulings were drawn with the UV of the refined solved mesh, a different
+  // mesh parametrized and packed on its own (other rotation and position of
+  // the patches): they did not match the remeshed UV shown. They are mapped
+  // on the remeshed mesh UV: two points just inside the ruling are located on
+  // the remeshed mesh (inside, so on the right patch and not on the
+  // neighbour one at the seam) and the ruling, a straight line in the
+  // developed patch, is extended to its ends
+  RulingUVPos.clear();
+  RulingUVEdges.clear();
+  if ((RemeshedSolvedFaces.size() > 0) &&
+      (UVSolvedRemeshedMesh.size() == RemeshedSolvedVertPos.size())) {
+    Geo::TriangleSpatialIndex<ScalarType> RemIndex;
+    RemIndex.Init(RemeshedSolvedVertPos, RemeshedSolvedFaces);
+    Geo::Box3<ScalarType> RemBox;
+    RemBox.Init(RemeshedSolvedVertPos);
+    const ScalarType Inset = 0.05;
+    auto LocateUV = [&](const Geo::Point3<ScalarType> &P,
+                        Geo::Point2<ScalarType> &UV) {
+      int F = -1;
+      Geo::Point3<ScalarType> Bary;
+      if (!RemIndex.GridClosestBary(RemeshedSolvedVertPos, RemeshedSolvedFaces,
+                                    P, RemBox.Diag(), F, Bary))
+        return false;
+      const std::vector<int> &Fc = RemeshedSolvedFaces[F];
+      UV = UVSolvedRemeshedMesh[Fc[0]] * Bary.X +
+           UVSolvedRemeshedMesh[Fc[1]] * Bary.Y +
+           UVSolvedRemeshedMesh[Fc[2]] * Bary.Z;
+      return true;
+    };
+    const std::vector<Geo::Point3<ScalarType>> &RefPos =
+        DevCond.DData.RefinedSolvedPos3D;
+    const std::vector<std::pair<int, int>> &DevE =
+        DevCond.DData.SolvedDevelopabilityEdges;
+    for (size_t i = 0; i < DevE.size(); i++) {
+      if ((DevE[i].first >= (int)RefPos.size()) ||
+          (DevE[i].second >= (int)RefPos.size()))
+        continue;
+      Geo::Point3<ScalarType> P0 = RefPos[DevE[i].first];
+      Geo::Point3<ScalarType> P1 = RefPos[DevE[i].second];
+      Geo::Point3<ScalarType> Q0 = P0 * (1 - Inset) + P1 * Inset;
+      Geo::Point3<ScalarType> Q1 = P0 * Inset + P1 * (1 - Inset);
+      Geo::Point2<ScalarType> UV0, UV1;
+      if (!LocateUV(Q0, UV0) || !LocateUV(Q1, UV1))
+        continue;
+      // back to the ends (Q0, Q1 are at Inset and 1 - Inset of the ruling)
+      Geo::Point2<ScalarType> D = (UV1 - UV0) * (Inset / (1 - 2 * Inset));
+      RulingUVPos.push_back(UV0 - D);
+      RulingUVPos.push_back(UV1 + D);
+      RulingUVEdges.push_back(std::pair<int, int>((int)RulingUVPos.size() - 2,
+                                                  (int)RulingUVPos.size() - 1));
+    }
+  }
 
   HasUVMapping = true;
 }
@@ -563,6 +732,27 @@ void UpdateColor() {
         std::vector<Geo::Point3<ScalarType>>(Connectivity.size(), mesh_color);
     // code block
   }
+  // the ruled surface has its own coloring (Color in its view)
+  OldRuledCol = -1;
+}
+
+
+void UpdateRuledColor() {
+  RemeshedFacesColor = std::vector<Geo::Point3<ScalarType>>(
+      RemeshedSolvedFaces.size(), ruled_mesh_color);
+  if (RemeshedSolvedFaces.size() == 0)
+    return;
+  if (RuledCol == 1) {
+    std::vector<std::vector<int>> RuledPatches;
+    FFConnectedComponenent(RemeshedSolvedFaces, RuledPatches);
+    ElemColorByCluster(RuledPatches, RemeshedFacesColor);
+  }
+  if (RuledCol == 2) {
+    ScalarType MaxVal = MeshBox.Diag() * HausdorffScale;
+    ElemColorByHausdorff(RemeshedSolvedVertPos, RemeshedSolvedFaces, VertPos,
+                         Connectivity, MaxVal, RemeshedFacesColor);
+  }
+  OldRuledCol = RuledCol;
 }
 
 void UpdateColorsAfterPathChange() {
@@ -594,9 +784,19 @@ void InitGraph() {
 std::vector<std::vector<int>> SplittedSeqV;
 
 void SplitMeshPlane() {
-  RefineMesh<ScalarType>::SplitMeshWithPlane(VertPos, Connectivity,
-                                             SymmetryPlane);
-  RemoveFacesOnNegativeSide<ScalarType>(VertPos, Connectivity, SymmetryPlane);
+  // RefineMesh<ScalarType>::SplitMeshWithPlane(VertPos, Connectivity,
+  //                                            SymmetryPlane);
+  // RemoveFacesOnNegativeSide<ScalarType>(VertPos, Connectivity, SymmetryPlane);
+  // same cut as the quadrangulator / FlowLoops (MeshSymmetry): the vertices
+  // close to the plane are first snapped on it (no slivers along the cut),
+  // then split and the negative side removed (no features / corners here)
+  {
+    std::vector<std::pair<int, int>> NoFeatures;
+    std::vector<int> NoCorners;
+    ScalarType Tolerance = AvgEdgeLen(VertPos, Connectivity) * 0.1;
+    Geo::MeshSymmetry<ScalarType>::CutMeshWithSymmetryPlane(
+        VertPos, Connectivity, NoFeatures, NoCorners, SymmetryPlane, Tolerance);
+  }
   // MirrorMesh<ScalarType>(VertPos,Connectivity,SymmetryPlane);
   // WriteOBJ("test_mirr.obj",VertPos,Connectivity);
 
@@ -642,9 +842,15 @@ void SplitMeshPlane() {
     // check if there is a starting vert
     for (size_t j = 0; j < BorderVSeq[i].size(); j++) {
       int IndV0 = BorderVSeq[i][j];
-      if (newCorners.count(IndV0) > 0)
+      // if (newCorners.count(IndV0) > 0)
+      //   StartPos = j;
+      // break;
+      // (the break was outside the if: StartPos was always 0, and a sequence
+      // starting inside a run on the plane split that run in two)
+      if (newCorners.count(IndV0) > 0) {
         StartPos = j;
-      break;
+        break;
+      }
     }
 
     // check if there is a starting vert
@@ -1153,7 +1359,10 @@ void ReassembleMesh() {
   PatchM.Reset();
   PatchM.Init();
   std::vector<int> UpdPatches;
-  PatchM.Update(UpdPatches);
+  // PatchM.Update(UpdPatches);
+  // new library: Update takes explicit added/removed paths,
+  // UpdateAuto finds them (same behaviour as the old Update)
+  PatchM.UpdateAuto(UpdPatches);
 }
 
 bool UpdateConditions() {
@@ -1166,6 +1375,8 @@ bool UpdateConditions() {
   // has_changed|=old_MinSides!=MinSides;
   has_changed |= old_MaxSides != MaxSides;
   has_changed |= OldMaxDevErr != MaxDevErr;
+  has_changed |= old_gauss_cond != gauss_cond;
+  has_changed |= old_MaxGaussCurv != MaxGaussCurv;
 
   //    old_single_boundary_cond=single_boundary_cond;
   //    old_disk_like_cond=disk_like_cond;
@@ -1175,6 +1386,8 @@ bool UpdateConditions() {
   old_MaxSides = MaxSides;
   old_developability_cond = developability_cond;
   OldMaxDevErr = MaxDevErr;
+  old_gauss_cond = gauss_cond;
+  old_MaxGaussCurv = MaxGaussCurv;
 
   return has_changed;
 }
@@ -1203,6 +1416,18 @@ void InitConditions() {
   }
 
   if (developability_cond) {
+    // DiskLike is checked also in DevCond::IsCorrect, but DevCond is not
+    // mandatory: without this the final removal can merge patches into
+    // annuli, that are then deleted by RemoveNotTopologicallyOK
+    PDeco.AddCondition(&DiskCond);
+    // cheap, added before the developability (EarlyRejectConditions removed)
+    // with EarlyRejectConditions the
+    // patches with too much curvature are rejected before ARAP + refinement
+    if (gauss_cond) {
+      GaussCond.MaxTotalCurvature = MaxGaussCurv;
+      PDeco.AddCondition(&GaussCond);
+    }
+    DevCond.ArapConvergenceThr = ArapConvergenceThr;
     DevCond.Init(MeshBox.Diag() * MaxDevErr,
                  MeshBox.Diag() * opt_ruling_constant);
     PDeco.AddCondition(&DevCond);
@@ -1234,13 +1459,21 @@ void UpdateDevelopableResult() {
   UpdateDevelopableColor();
 }
 
-void ReupdateDevelopFromScratch(bool reUpdpatch = true) {
+// void ReupdateDevelopFromScratch(bool reUpdpatch = true) {
+// returns true if the developable result has been updated
+bool ReupdateDevelopFromScratch(bool reUpdpatch = true) {
   if (RulingModeFinal == 0)
     DevCond.SType = STStochastic;
   else
     DevCond.SType = STBBorderDist;
 
   // DevCond.writeDebug=false;
+
+  // values restored at the end: forcing them to false changed the
+  // decomposition of the next run (the constructor sets
+  // make_border_consistent=true), two consecutive runs gave different results
+  bool OldFinalSmooth = DevCond.final_smooth;
+  bool OldMakeBorderConsistent = DevCond.make_border_consistent;
 
   DevCond.final_smooth = true;
 
@@ -1272,8 +1505,79 @@ void ReupdateDevelopFromScratch(bool reUpdpatch = true) {
   UpdateDevelopableResult();
   std::cout << "DONE" << std::endl;
 
-  DevCond.final_smooth = false;
-  DevCond.make_border_consistent = false;
+  // DevCond.final_smooth = false;
+  // DevCond.make_border_consistent = false;
+  DevCond.final_smooth = OldFinalSmooth;
+  DevCond.make_border_consistent = OldMakeBorderConsistent;
+  return hasUpd;
+}
+
+// DEBUG: the patches that cannot be parametrized after a failed update are
+// saved as noparam_step<Step>_patch<P>.obj (positions of the failed update)
+// and noparam_step<Step>_patch<P>_ref.obj (RefVertPos, e.g. before the
+// smoothing), with a diagnosis line in the log
+void DumpNotParametrizedPatches(int Step,
+                                const std::vector<Geo::Point3<ScalarType>> &RefVertPos) {
+  int NumDumped = 0;
+  for (size_t i = 0; i < PatchM.NumPatches(); i++) {
+    if (PatchM.isEmpty(i))
+      continue;
+    if ((i < DevCond.DData.PerPatchHasParam.size()) &&
+        DevCond.DData.PerPatchHasParam[i])
+      continue;
+    const std::vector<Geo::Point3<ScalarType>> &SubPos =
+        PatchM.PData.SubPatchVertPos[i];
+    const std::vector<std::vector<int>> &SubFaces = PatchM.PData.SubPatchFaces[i];
+    const std::vector<int> &ToOrig = PatchM.PData.SubPatchVertToOriginal[i];
+
+    std::vector<Geo::Point3<ScalarType>> RefPos(SubPos.size());
+    bool HasRef = (RefVertPos.size() > 0);
+    for (size_t j = 0; j < ToOrig.size(); j++)
+      RefPos[j] = (HasRef && (ToOrig[j] < (int)RefVertPos.size()))
+                      ? RefVertPos[ToOrig[j]]
+                      : SubPos[j];
+
+    // degenerate and folded faces (w.r.t. the reference positions)
+    Geo::Box3<ScalarType> BB;
+    BB.Init(SubPos);
+    ScalarType AreaThr = BB.Diag() * BB.Diag() * 1e-10;
+    ScalarType MinA = std::numeric_limits<ScalarType>::max(), AvgA = 0;
+    int NumDegenerate = 0, NumFolded = 0;
+    for (size_t f = 0; f < SubFaces.size(); f++) {
+      const Geo::Point3<ScalarType> &P0 = SubPos[SubFaces[f][0]];
+      const Geo::Point3<ScalarType> &P1 = SubPos[SubFaces[f][1]];
+      const Geo::Point3<ScalarType> &P2 = SubPos[SubFaces[f][2]];
+      Geo::Point3<ScalarType> N = Cross(P1 - P0, P2 - P0);
+      ScalarType A = N.Norm() / 2;
+      MinA = std::min(MinA, A);
+      AvgA += A;
+      if (A < AreaThr)
+        NumDegenerate++;
+      const Geo::Point3<ScalarType> &R0 = RefPos[SubFaces[f][0]];
+      const Geo::Point3<ScalarType> &R1 = RefPos[SubFaces[f][1]];
+      const Geo::Point3<ScalarType> &R2 = RefPos[SubFaces[f][2]];
+      Geo::Point3<ScalarType> NR = Cross(R1 - R0, R2 - R0);
+      if (Geo::Dot(N, NR) < 0)
+        NumFolded++;
+    }
+    if (SubFaces.size() > 0)
+      AvgA /= SubFaces.size();
+
+    std::cout << "NOPARAM step " << Step << " patch " << i << ": V "
+              << SubPos.size() << " F " << SubFaces.size() << " disk "
+              << PatchM.isDiskLike(i) << " borders " << PatchM.NumBorders(i)
+              << " genus " << PatchM.Genus(i) << " degenerate " << NumDegenerate
+              << " folded " << NumFolded << " minA " << MinA << " avgA " << AvgA
+              << std::endl;
+
+    std::string Name =
+        "noparam_step" + std::to_string(Step) + "_patch" + std::to_string(i);
+    WriteOBJ(Name + ".obj", SubPos, SubFaces);
+    if (HasRef)
+      WriteOBJ(Name + "_ref.obj", RefPos, SubFaces);
+    NumDumped++;
+  }
+  std::cout << "NOPARAM: saved " << NumDumped << " patches" << std::endl;
 }
 
 bool IteFixAllBorder = false;
@@ -1285,12 +1589,46 @@ void IterativeReupdateDevelopFromScratch(int iteN = 10,
                                          bool FixAllCorner = false,
                                          bool FixBorderCorner = true) {
   std::vector<Geo::Point3<ScalarType>> SavedVertPos = VertPos;
+  std::vector<Geo::Point3<ScalarType>> PrevSolvedPos;
   for (size_t i = 0; i < iteN; i++) {
     std::cout << "STEP: " << i << std::endl;
     // std::cout<<"Size0:"<<VertPos.size()<<std::endl;
     // std::cout<<"Size1:"<<SolvedVertPos.size()<<std::endl;
 
-    ReupdateDevelopFromScratch(true);
+    // ReupdateDevelopFromScratch(true);
+    // the smoothing of the previous step can make some patch not
+    // parametrizable: in that case the update fails and leaves partial data
+    // (the remeshing and the parametrization then crash), so keep the result
+    // of the last step that succeeded and stop
+    DevCond.SaveStatus();
+    // patches not parametrizable kept without rulings only at the first step
+    DevCond.keep_unparam_patches = (i == 0);
+    if (!ReupdateDevelopFromScratch(true)) {
+      std::cout << "WARNING: step " << i
+                << " not updated, keeping the result of the previous step"
+                << std::endl;
+      // DEBUG: which patches cannot be parametrized, and why
+      DumpNotParametrizedPatches((int)i, SavedVertPos);
+      DevCond.RestoreStatus();
+      UpdateDevelopableResult();
+      break;
+    }
+
+    // stop when the solution does not move anymore
+    if ((IteConvergenceThr > 0) &&
+        (PrevSolvedPos.size() == SolvedVertPos.size())) {
+      ScalarType MaxMove = 0;
+      for (size_t k = 0; k < SolvedVertPos.size(); k++)
+        MaxMove = std::max(MaxMove, (SolvedVertPos[k] - PrevSolvedPos[k]).Norm());
+      MaxMove /= MeshBox.Diag();
+      std::cout << "Step " << i << " max move " << MaxMove << " of the diagonal"
+                << std::endl;
+      if (MaxMove < IteConvergenceThr) {
+        std::cout << "Converged at step " << i << std::endl;
+        break;
+      }
+    }
+    PrevSolvedPos = SolvedVertPos;
 
     // // get the border
     // std::vector<bool> IsB;
@@ -1362,7 +1700,17 @@ void IterativeReupdateDevelopFromScratch(int iteN = 10,
 
     std::cout << "TO BE FIXED:" << FixedSet.size() << std::endl;
     UVP.Fixed = FixedV;
+    // positions and normals before the smoothing, to undo the folds
+    std::vector<Geo::Point3<ScalarType>> RestVertPos = VertPos;
+    std::vector<Geo::Point3<ScalarType>> RestFaceN, RestVertN;
+    Geo::ComputeNormals<ScalarType>(RestVertPos, Connectivity, RestFaceN,
+                                    RestVertN);
     Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos, Connectivity, UVP);
+    // the smoothing must not fold triangles (the patches would not be
+    // parametrizable anymore in the next step): the folded faces go back to
+    // their position before the smoothing
+    Geo::Local_Param_Smooth<ScalarType>::UnfoldIfNeeded(
+        RestVertPos, Connectivity, RestFaceN, VertPos);
     // std::vector<int> FixedVert;
     // SmoothU(VertPos,Connectivity,5,FixedVert,Features);
     // WriteOBJ("test_0.obj",SolvedVertPos,SolvedFaces);
@@ -1379,6 +1727,7 @@ void IterativeReupdateDevelopFromScratch(int iteN = 10,
   }
   VertPos = SavedVertPos;
   DevCond.UpdateSubPatchPosFrom(PatchM, VertPos);
+  DevCond.keep_unparam_patches = true;
 }
 
 void IterativeReupdateDevelopFromScratchCluster(int iteN = 3,
@@ -1479,7 +1828,17 @@ void IterativeReupdateDevelopFromScratchCluster(int iteN = 3,
 
     std::cout << "TO BE FIXED:" << FixedSet.size() << std::endl;
     UVP.Fixed = FixedV;
+    // positions and normals before the smoothing, to undo the folds
+    std::vector<Geo::Point3<ScalarType>> RestVertPos = VertPos;
+    std::vector<Geo::Point3<ScalarType>> RestFaceN, RestVertN;
+    Geo::ComputeNormals<ScalarType>(RestVertPos, Connectivity, RestFaceN,
+                                    RestVertN);
     Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos, Connectivity, UVP);
+    // the smoothing must not fold triangles (the patches would not be
+    // parametrizable anymore in the next step): the folded faces go back to
+    // their position before the smoothing
+    Geo::Local_Param_Smooth<ScalarType>::UnfoldIfNeeded(
+        RestVertPos, Connectivity, RestFaceN, VertPos);
     // std::vector<int> FixedVert;
     // SmoothU(VertPos,Connectivity,5,FixedVert,Features);
     // WriteOBJ("test_0.obj",SolvedVertPos,SolvedFaces);
@@ -1496,7 +1855,11 @@ void IterativeReupdateDevelopFromScratchCluster(int iteN = 3,
   }
   VertPos = SavedVertPos;
   DevCond.UpdateSubPatchPosFrom(PatchM, VertPos);
+  DevCond.keep_unparam_patches = true;
 }
+
+// reproject on the surface during the final smoothing of the decomposition
+bool SmoothReproject = true;
 
 void SmoothPaths() {
   Geo::Local_Param_Smooth<ScalarType>::UVSmoothParam UVP;
@@ -1515,6 +1878,32 @@ void SmoothPaths() {
     }
   }
   UVP.Steps = smooth_steps;
+  // with the symmetry the vertices on the symmetry line must stay on the
+  // plane: as border vertices they were smoothed along the border and moved
+  // off the plane, so the mirrored half did not match anymore (the symmetry
+  // line was broken and the patches merged across it)
+  if (Symmetrize)
+    for (size_t i = 0; i < SplittedSeqV.size(); i++)
+      UVP.Fixed.insert(UVP.Fixed.end(), SplittedSeqV[i].begin(),
+                       SplittedSeqV[i].end());
+  // reprojection on the mesh before the smoothing (library option of
+  // Local_Param_Smooth): the paths become smooth but stay on the surface, so
+  // the developable approximates the real shape and not a smoothed one; the
+  // mesh border is a reprojection feature (its vertices slide on it)
+  std::vector<Geo::Point3<ScalarType>> SmoothRefPos = VertPos;
+  std::vector<std::vector<int>> SmoothRefFaces = Connectivity;
+  if (SmoothReproject) {
+    std::vector<std::pair<int, int>> BorderE;
+    Geo::getBorderEdges(Connectivity, BorderE);
+    for (size_t i = 0; i < BorderE.size(); i++)
+      BorderE[i] = std::pair<int, int>(std::min(BorderE[i].first, BorderE[i].second),
+                                       std::max(BorderE[i].first, BorderE[i].second));
+    UVP.FeatureLines.insert(UVP.FeatureLines.end(), BorderE.begin(), BorderE.end());
+    UVP.ReprojFeatureLines = BorderE;
+    UVP.ReprojVert = &SmoothRefPos;
+    UVP.ReprojFaces = &SmoothRefFaces;
+    UVP.ReprojStep = 1;
+  }
   Geo::Local_Param_Smooth<ScalarType>::Smooth(VertPos, Connectivity, UVP);
 
   //    //update cross F poistion
@@ -1557,6 +1946,13 @@ void LoadMesh(const std::string &path) {
       SolvedFaces.size(), Geo::Point3<ScalarType>(0.8, 0.8, 0.8));
   UpdateColor();
   PDeco.dynamic_smooth = true;
+  PDeco.progress_every = ProgressEvery;
+  PDeco.relax_paths = RelaxPaths;
+  PDeco.dynamics_smooth_steps = DynSmoothSteps;
+  // PDeco.local_update_rings = LocalUpdateRings;
+  // PDeco.early_reject_conditions = EarlyRejectConditions;
+  // the region of the global update is decided by the condition
+  DevCond.GlobalRings = LocalUpdateRings;
 
   InitSymmetryPlane();
 
@@ -1726,89 +2122,241 @@ void InitIMGui() {
 }
 
 void SetRenderBar() {
-  ImGui::Begin(
-      "Render", NULL,
-      ImGuiWindowFlags_AlwaysAutoResize); // Create a window called "Hello,
-                                          // world!" and append into it.
+  ImGui::Begin("Render", NULL, ImGuiWindowFlags_AlwaysAutoResize);
 
-  static const char *itemsDrawMode[] = {"Smooth", "Flat", "Smooth Wire",
-                                        "Flat Wire"};
-  ImGui::SetNextItemWidth(100);
-  ImGui::Combo("Draw Mode", &DrawMode, itemsDrawMode,
-               IM_ARRAYSIZE(itemsDrawMode));
+  bool HasRuled = (RemeshedSolvedFaces.size() > 0);
+  bool HasUV = HasUVMapping && HasRuled;
+  if ((ViewMode == 1) && (!HasRuled))
+    ViewMode = 0;
+  if ((ViewMode == 2) && (!HasUV))
+    ViewMode = (HasRuled ? 1 : 0);
 
+  ImGui::RadioButton("Initial Mesh", &ViewMode, 0);
+  ImGui::BeginDisabled(!HasRuled);
+  ImGui::RadioButton("Ruled Surface", &ViewMode, 1);
+  ImGui::EndDisabled();
+  ImGui::BeginDisabled(!HasUV);
+  ImGui::RadioButton("UV Arrangement", &ViewMode, 2);
+  ImGui::EndDisabled();
   ImGui::Separator();
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW MESH");
 
-  ImGui::Checkbox("Show UV", &ShowUV);
-  if (!HasUVMapping)
-    ShowUV = false;
-
-  ImGui::Checkbox("Rest Shape", &RestShape);
-
-  ImGui::Checkbox("Draw Mesh", &showMesh);
-  ImGui::Checkbox("Draw Symm Plane", &ShowSymmPlane);
-
-  ImGui::Checkbox("Draw Cross", &showCross);
-  ImGui::Checkbox("Draw Singularities", &showSing);
-  ImGui::Checkbox("Draw Corners", &DrawCorners);
-  ImGui::Checkbox("Draw Sides", &DrawSides);
-  ImGui::Checkbox("Draw Candidates", &DrawCandidates);
-
-  ImGui::Separator();
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW GRAPH");
-  ImGui::Checkbox("Draw Graph Paths", &DrawSelectedPaths);
-  ImGui::Checkbox("Draw Exit Node", &DrawExitNode);
-  ImGui::Checkbox("Draw Tangent Node", &DrawTangentNode);
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "COLOR PATCHES");
-  static const char *itemsShape[] = {
-      "Uniform",    "By Patch", "if Disk",       "Valence",
-      "Match Sing", "Unsolved", "Geometric Err", "Developability"};
-  ImGui::SetNextItemWidth(100);
-  ImGui::Combo("Color Patches", &CurrCol, itemsShape, IM_ARRAYSIZE(itemsShape));
-  if (CurrCol != OldCol) {
-    UpdateColor();
-    OldCol = CurrCol;
-  }
-  if (CurrCol == 6) {
-    float Value = HausdorffScale;
-    ImGui::SliderFloat("Error", &Value, 0.005f, 0.1f);
-    HausdorffScale = (ScalarType)Value;
-    if (ImGui::IsItemDeactivatedAfterEdit())
+  if (ViewMode == 0) {
+    static const char *itemsDrawMode[] = {"Smooth", "Flat", "Smooth Wire",
+                                          "Flat Wire"};
+    ImGui::SetNextItemWidth(120);
+    ImGui::Combo("Shading", &DrawMode, itemsDrawMode,
+                 IM_ARRAYSIZE(itemsDrawMode));
+    // patch coloring (Match Sing and Developability removed: no singularity
+    // matching here, and the ruled surface is always developable)
+    static const char *itemsColor[] = {"Uniform", "By Patch", "If Disk",
+                                       "Valence", "Unsolved", "Geometric Err"};
+    static const int itemsColorIdx[] = {0, 1, 2, 3, 5, 6};
+    int ColSel = 0;
+    for (int i = 0; i < IM_ARRAYSIZE(itemsColorIdx); i++)
+      if (itemsColorIdx[i] == CurrCol)
+        ColSel = i;
+    ImGui::SetNextItemWidth(120);
+    if (ImGui::Combo("Color", &ColSel, itemsColor, IM_ARRAYSIZE(itemsColor)))
+      CurrCol = itemsColorIdx[ColSel];
+    if (CurrCol != OldCol) {
       UpdateColor();
+      OldCol = CurrCol;
+    }
+    if (CurrCol == 6) {
+      float Value = HausdorffScale;
+      ImGui::SetNextItemWidth(120);
+      ImGui::SliderFloat("Error", &Value, 0.005f, 0.1f);
+      HausdorffScale = (ScalarType)Value;
+      if (ImGui::IsItemDeactivatedAfterEdit())
+        UpdateColor();
+    }
+    if (has_cross_field) {
+      ImGui::Checkbox("Show Field", &ShowField);
+      ImGui::SameLine();
+      ImGui::Checkbox("Show Singularities", &ShowSingularities);
+    }
+    if (has_init_patches)
+      ImGui::Checkbox("Show Corners", &DrawCorners);
+    if (Symmetrize)
+      ImGui::Checkbox("Show Symmetry Plane", &ShowSymmPlane);
+  } else {
+    static const char *itemsRuledCol[] = {"Uniform", "By Patch",
+                                          "Distance to Mesh"};
+    ImGui::SetNextItemWidth(140);
+    ImGui::Combo("Color", &RuledCol, itemsRuledCol,
+                 IM_ARRAYSIZE(itemsRuledCol));
+    if (RuledCol == 2) {
+      float Value = HausdorffScale;
+      ImGui::SetNextItemWidth(120);
+      ImGui::SliderFloat("Max Distance", &Value, 0.005f, 0.1f);
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("red at this distance (x bbox diagonal)");
+      HausdorffScale = (ScalarType)Value;
+      if (ImGui::IsItemDeactivatedAfterEdit())
+        OldRuledCol = -1;
+    }
+    if ((RuledCol != OldRuledCol) ||
+        (RemeshedFacesColor.size() != RemeshedSolvedFaces.size()))
+      UpdateRuledColor();
+    ImGui::Checkbox("Show Rulings", &ShowRulings);
   }
-  if (CurrCol == 7) {
-    float Value = DevelMaxV;
-    ImGui::SliderFloat("Max Dist", &Value, 0.005f, 0.1f);
-    DevelMaxV = (ScalarType)Value;
-    if (ImGui::IsItemDeactivatedAfterEdit())
-      UpdateColor();
-  }
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW RESULT");
-  ImGui::Checkbox("Draw Initial Rest Meshing", &showInitialMeshing);
-  ImGui::Checkbox("Draw Refined Meshing", &showRefined);
-  ImGui::Checkbox("Draw Remeshed Developable", &showRemeshedDevelopable);
-#ifdef COMPARE
-  ImGui::Checkbox("Draw Compare", &showCompare);
-#endif
-  ImGui::Checkbox("Draw Developable Constraints", &showDevelopableConstraints);
 
-  if (ImGui::Button("Compute Straingthness")) {
+  // previous version (Show Patch Sides, Debug header)
+  // if (ViewMode == 0) {
+  // static const char *itemsDrawMode[] = {"Smooth", "Flat", "Smooth Wire",
+  // "Flat Wire"};
+  // ImGui::SetNextItemWidth(120);
+  // ImGui::Combo("Shading", &DrawMode, itemsDrawMode,
+  // IM_ARRAYSIZE(itemsDrawMode));
+  // if (has_cross_field)
+  // ImGui::Checkbox("Show Field", &ShowField);
+  // if (has_init_patches)
+  // ImGui::Checkbox("Show Patch Sides", &ShowPatchSides);
+  // } else
+  // ImGui::Checkbox("Show Rulings", &ShowRulings);
 
-    DevelopableStatistics<ScalarType>::GetColorByStraightness(
-        DevCond.DData.RefinedSolvedPos3D,
-        DevCond.DData.SolvedDevelopabilityEdges, EdgeCol);
-    //        static void GetColorByStraightness(const
-    //        std::vector<Geo::Point3<ScalarType> > &Pos,
-    //                                       const
-    //                                       std::vector<std::pair<int,int> >
-    //                                       &EdgeIndex,
-    //                                       std::vector<Geo::Point3<ScalarType>
-    //                                       > &EdgeColor, const ScalarType
-    //                                       &MaxVal=0.0001)
-  }
+  // // the debug drawings (closed by default)
+  // if (ImGui::CollapsingHeader("Debug")) {
+  // ImGui::Checkbox("Draw Corners", &DrawCorners);
+  // ImGui::Checkbox("Draw Graph Paths", &DrawSelectedPaths);
+  // ImGui::Checkbox("Draw Candidates", &DrawCandidates);
+  // ImGui::Checkbox("Draw Exit Node", &DrawExitNode);
+  // ImGui::Checkbox("Draw Tangent Node", &DrawTangentNode);
+  // ImGui::Checkbox("Draw Refined Meshing", &showRefined);
+  // ImGui::Checkbox("Rest Shape", &RestShape);
+  // static const char *itemsShape[] = {
+  // "Uniform",    "By Patch", "if Disk",       "Valence",
+  // "Match Sing", "Unsolved", "Geometric Err", "Developability"};
+  // ImGui::SetNextItemWidth(120);
+  // ImGui::Combo("Color Patches", &CurrCol, itemsShape,
+  // IM_ARRAYSIZE(itemsShape));
+  // if (CurrCol != OldCol) {
+  // UpdateColor();
+  // OldCol = CurrCol;
+  // }
+  // if (CurrCol == 6) {
+  // float Value = HausdorffScale;
+  // ImGui::SliderFloat("Error", &Value, 0.005f, 0.1f);
+  // HausdorffScale = (ScalarType)Value;
+  // if (ImGui::IsItemDeactivatedAfterEdit())
+  // UpdateColor();
+  // }
+  // if (CurrCol == 7) {
+  // float Value = DevelMaxV;
+  // ImGui::SliderFloat("Max Dist", &Value, 0.005f, 0.1f);
+  // DevelMaxV = (ScalarType)Value;
+  // if (ImGui::IsItemDeactivatedAfterEdit())
+  // UpdateColor();
+  // }
+  // }
   ImGui::End();
+
+  // the drawing flags from the view
+  showMesh = (ViewMode == 0);
+  showRemeshedDevelopable = (ViewMode == 1);
+  ShowUV = (ViewMode == 2);
+  showInitialMeshing = false;
+  showDevelopableConstraints = (ViewMode != 0) && ShowRulings;
+  showCross = (ViewMode == 0) && ShowField;
+  // showSing = (ViewMode == 0) && ShowField;
+  showSing = (ViewMode == 0) && ShowSingularities;
+  // DrawSides = (ViewMode == 0) && ShowPatchSides && has_init_patches;
+  DrawSides = false;
+  // the other debug drawings are not used anymore
+  DrawSelectedPaths = false;
+  DrawCandidates = false;
+  DrawExitNode = false;
+  DrawTangentNode = false;
+  RestShape = false;
+  if (ViewMode != 0)
+    showRefined = false;
 }
+
+// previous Render window
+// void SetRenderBar() {
+//   ImGui::Begin(
+//       "Render", NULL,
+//       ImGuiWindowFlags_AlwaysAutoResize); // Create a window called "Hello,
+//                                           // world!" and append into it.
+
+//   static const char *itemsDrawMode[] = {"Smooth", "Flat", "Smooth Wire",
+//                                         "Flat Wire"};
+//   ImGui::SetNextItemWidth(100);
+//   ImGui::Combo("Draw Mode", &DrawMode, itemsDrawMode,
+//                IM_ARRAYSIZE(itemsDrawMode));
+
+//   ImGui::Separator();
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW MESH");
+
+//   ImGui::Checkbox("Show UV", &ShowUV);
+//   if (!HasUVMapping)
+//     ShowUV = false;
+
+//   ImGui::Checkbox("Rest Shape", &RestShape);
+
+//   ImGui::Checkbox("Draw Mesh", &showMesh);
+//   ImGui::Checkbox("Draw Symm Plane", &ShowSymmPlane);
+
+//   ImGui::Checkbox("Draw Cross", &showCross);
+//   ImGui::Checkbox("Draw Singularities", &showSing);
+//   ImGui::Checkbox("Draw Corners", &DrawCorners);
+//   ImGui::Checkbox("Draw Sides", &DrawSides);
+//   ImGui::Checkbox("Draw Candidates", &DrawCandidates);
+
+//   ImGui::Separator();
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW GRAPH");
+//   ImGui::Checkbox("Draw Graph Paths", &DrawSelectedPaths);
+//   ImGui::Checkbox("Draw Exit Node", &DrawExitNode);
+//   ImGui::Checkbox("Draw Tangent Node", &DrawTangentNode);
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "COLOR PATCHES");
+//   static const char *itemsShape[] = {
+//       "Uniform",    "By Patch", "if Disk",       "Valence",
+//       "Match Sing", "Unsolved", "Geometric Err", "Developability"};
+//   ImGui::SetNextItemWidth(100);
+//   ImGui::Combo("Color Patches", &CurrCol, itemsShape, IM_ARRAYSIZE(itemsShape));
+//   if (CurrCol != OldCol) {
+//     UpdateColor();
+//     OldCol = CurrCol;
+//   }
+//   if (CurrCol == 6) {
+//     float Value = HausdorffScale;
+//     ImGui::SliderFloat("Error", &Value, 0.005f, 0.1f);
+//     HausdorffScale = (ScalarType)Value;
+//     if (ImGui::IsItemDeactivatedAfterEdit())
+//       UpdateColor();
+//   }
+//   if (CurrCol == 7) {
+//     float Value = DevelMaxV;
+//     ImGui::SliderFloat("Max Dist", &Value, 0.005f, 0.1f);
+//     DevelMaxV = (ScalarType)Value;
+//     if (ImGui::IsItemDeactivatedAfterEdit())
+//       UpdateColor();
+//   }
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "DRAW RESULT");
+//   ImGui::Checkbox("Draw Initial Rest Meshing", &showInitialMeshing);
+//   ImGui::Checkbox("Draw Refined Meshing", &showRefined);
+//   ImGui::Checkbox("Draw Remeshed Developable", &showRemeshedDevelopable);
+// #ifdef COMPARE
+//   ImGui::Checkbox("Draw Compare", &showCompare);
+// #endif
+//   ImGui::Checkbox("Draw Developable Constraints", &showDevelopableConstraints);
+
+//   if (ImGui::Button("Compute Straingthness")) {
+
+//     DevelopableStatistics<ScalarType>::GetColorByStraightness(
+//         DevCond.DData.RefinedSolvedPos3D,
+//         DevCond.DData.SolvedDevelopabilityEdges, EdgeCol);
+//     //        static void GetColorByStraightness(const
+//     //        std::vector<Geo::Point3<ScalarType> > &Pos,
+//     //                                       const
+//     //                                       std::vector<std::pair<int,int> >
+//     //                                       &EdgeIndex,
+//     //                                       std::vector<Geo::Point3<ScalarType>
+//     //                                       > &EdgeColor, const ScalarType
+//     //                                       &MaxVal=0.0001)
+//   }
+//   ImGui::End();
+// }
 
 int Nring = 3;
 
@@ -1821,7 +2369,10 @@ void InitFieldByCurvature() {
   has_cross_field = true;
 }
 
-SmoothParam<ScalarType> SParam;
+// SmoothParam<ScalarType> SParam;
+// new library: cross field smoothing parameters renamed to FieldSmoothParam
+// (SmoothParam is now the mesh smoothing one)
+FieldSmoothParam<ScalarType> SParam;
 void SmoothGlobal() {
   if (!has_cross_field)
     return;
@@ -1998,6 +2549,7 @@ void GLDrawMeshUV() {
   GLDraw::glTranslate(-TriMeshBoxUV.Center());
 
   bool Wire = ((DrawMode == 2) || (DrawMode == 3));
+  Wire = false; // UV arrangement: no wireframe
   //    if (showInitialMeshing)
   //    {
   //        GLDraw::GLDrawBorders<ScalarType>(UVSolvedMesh,SolvedFaces,NextFSolved,(ScalarType)10);
@@ -2013,11 +2565,16 @@ void GLDrawMeshUV() {
   if (showDevelopableConstraints) {
     Geo::Point3<ScalarType> colorLine(0, 0, 0);
     ScalarType ThickL = 2;
-    GLDraw::GLDrawEdges<ScalarType>(UVSolvedRefinedMesh,
-                                    DevCond.DData.SolvedDevelopabilityEdges,
-                                    ThickL, colorLine);
+    // GLDraw::GLDrawEdges<ScalarType>(UVSolvedRefinedMesh,
+    //                                 DevCond.DData.SolvedDevelopabilityEdges,
+    //                                 ThickL, colorLine);
+    // (the UV of another mesh: see RulingUVPos in ParametrizeSolved)
+    GLDraw::GLDrawEdges<ScalarType>(RulingUVPos, RulingUVEdges, ThickL,
+                                    colorLine);
   }
-  if (showRemeshedDevelopable) {
+  // if (showRemeshedDevelopable) {
+  // (the UV view draws always the developed patches)
+  {
     // GLDraw::GLDrawBorders<ScalarType>(UVSolvedRefinedMesh,
     //                                   DevCond.DData.RefinedFaces,
     //                                   NextFRefinedSolved, (ScalarType)10);
@@ -2029,12 +2586,38 @@ void GLDrawMeshUV() {
     // GLDraw::DrawUVMesh<ScalarType>(UVSolvedRefinedMesh,
     //                                DevCond.DData.RefinedFaces, Wire, true,
     //                                GLDraw::TRTriangle);
+    // GLDraw::GLDrawBorders<ScalarType>(UVSolvedRemeshedMesh,
+    //                                   RemeshedSolvedFaces,
+    //                                   NextFRemeshSolved, (ScalarType)10);
+    // GLDraw::glColor(Geo::Point3<ScalarType>(0,0,1));
+    // GLDraw::DrawUVMesh<ScalarType>(UVSolvedRemeshedMesh, RemeshedSolvedFaces,
+    // Wire, true, GLDraw::TRTriangle);
+    // (with the lighting on and no normals the patches were not visible:
+    // flat color without lighting, border on top)
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glDisable(GL_LIGHTING);
+    // (DrawUVMesh turns the lighting on: the lit patches were white on the
+    // white background) plain flat fill
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(1.0, 1);
+    glColor3f(0.7f, 0.85f, 0.95f);
+    bool UVFaceCol = (RemeshedFacesColor.size() == RemeshedSolvedFaces.size());
+    glBegin(GL_TRIANGLES);
+    for (size_t i = 0; i < RemeshedSolvedFaces.size(); i++)
+      for (size_t j = 0; j < RemeshedSolvedFaces[i].size(); j++) {
+        if (UVFaceCol)
+          GLDraw::glColor(RemeshedFacesColor[i]);
+        const Geo::Point2<ScalarType> &P =
+            UVSolvedRemeshedMesh[RemeshedSolvedFaces[i][j]];
+        glVertex3d(P.X, P.Y, 0);
+      }
+    glEnd();
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    GLDraw::glColor(Geo::Point3<ScalarType>(0, 0, 0));
     GLDraw::GLDrawBorders<ScalarType>(UVSolvedRemeshedMesh,
                                       RemeshedSolvedFaces,
-                                      NextFRemeshSolved, (ScalarType)10);
-    GLDraw::glColor(Geo::Point3<ScalarType>(0,0,1));
-    GLDraw::DrawUVMesh<ScalarType>(UVSolvedRemeshedMesh, RemeshedSolvedFaces,
-    Wire, true, GLDraw::TRTriangle);
+                                      NextFRemeshSolved, (ScalarType)3);
+    glPopAttrib();
   }
 }
 
@@ -2124,6 +2707,11 @@ void GLDrawMesh() {
 
   bool Wire = ((DrawMode == 2) || (DrawMode == 3));
   bool SmoothShade = ((DrawMode == 0) || (DrawMode == 2));
+  // ruled surface: its own rendering, flat and without wireframe
+  if (ViewMode != 0) {
+    Wire = false;
+    SmoothShade = false;
+  }
 
   if (showInitialMeshing) {
     Geo::Point3<ScalarType> target_mesh_color(0.79, 0.9, 0.87);
@@ -2326,7 +2914,8 @@ void GLDrawMesh() {
     // PDParam.DrawPath=false;
   }
 
-  if (DrawCorners)
+  // if (DrawCorners)
+  if (DrawCorners && (ViewMode == 0)) // corners only in the initial mesh view
     GLGraphDraw::GLDrawPatchData<ScalarType>::DrawCorners(PatchM);
 
   if (DrawSides)
@@ -2342,7 +2931,8 @@ void GLDrawMesh() {
     GLGraphDraw::GLDrawPatchData<ScalarType>::DrawCandidates(
         PathSampl, MeshBox.Diag() * 0.005);
 
-  if (ShowSymmPlane)
+  // if (ShowSymmPlane)
+  if (Symmetrize && ShowSymmPlane && (ViewMode == 0))
     GLDraw::glDrawPlane<ScalarType>(SymmetryPlane, MeshBox.Diag() / 2);
 
   if (currScrShot == -1)
@@ -2591,10 +3181,13 @@ void RemeshWithRuling() {
   showInitialMeshing = false;
   showRemeshedDevelopable = true;
   showDevelopableConstraints = true;
+  ViewMode = 1; // ruled surface
+  ShowField = false;
   Geo::getFFAdjacency(RemeshedSolvedFaces, NextFRemeshSolved,
                       NextERemeshSolved);
   // WriteOBJ("devel_test.obj",RemeshedSolvedVertPos, RemeshedSolvedFaces);
   UpdateColor();
+  UpdateRuledColor();
 }
 
 bool SaveSetup() {
@@ -2609,6 +3202,9 @@ bool SaveSetup() {
 
   fout << "RUNNING:" << commandLine.c_str() << std::endl;
   fout << "max valence:" << MaxSides << std::endl;
+  fout << "local solve rings:" << LocalUpdateRings << std::endl;
+  fout << "relax paths:" << RelaxPaths << " dyn smooth steps:" << DynSmoothSteps << std::endl;
+  fout << "gauss cond:" << gauss_cond << " max:" << MaxGaussCurv << std::endl;
   fout << "field smoothness:" << SParam.GlobalSmoothVal << std::endl;
   fout << "border smooth:" << DevCond.final_smooth_BorderSmooth << std::endl;
   fout << "bending w:" << DevCond.final_smooth_BendingWeight << std::endl;
@@ -2857,8 +3453,13 @@ void PrintHausdrorff()
             << " perc of BB Diag ***" << std::endl;
             
   // DevelopCondidionData<ScalarType> DData
-  Geo::Hausdorff(DevCond.DData.RefinedTargetPos3D, DevCond.DData.RefinedFaces,
-                  VertPos, Connectivity, AvgDist, MaxDist);
+  // Geo::Hausdorff(DevCond.DData.RefinedTargetPos3D, DevCond.DData.RefinedFaces,
+  //                 VertPos, Connectivity, AvgDist, MaxDist);
+  // (that was the target of the last solve, not the developable surface: it
+  // measured how much the final iterations moved the target, ~0 with one
+  // iteration) the other direction of the distance of the ruled surface
+  Geo::Hausdorff(RemeshedSolvedVertPos, RemeshedSolvedFaces, VertPos,
+                 Connectivity, AvgDist, MaxDist);
   std::cout << "*** AVG Haus Distance Devel to Orig " << 100 * AvgDist / ScaleVal
             << " perc of BB Diag ***" << std::endl;
   std::cout << "*** MAX Haus Distance Devel to Orig " << 100 * MaxDist / ScaleVal
@@ -2956,6 +3557,29 @@ void BatchProcessCluster() {
 
 void BatchProcess() {
   ReinitializeData();
+  // the ruling sampler of the optimization, before the conditions are first
+  // updated (InitPatches): the previous run left the final one
+  // (ReupdateDevelopFromScratch sets RulingModeFinal)
+  if (RulingModeOpt == 0)
+    DevCond.SType = STStochastic;
+  else
+    DevCond.SType = STBBorderDist;
+  // bending experiments (command line)
+  if (OptBendCLI >= 0)
+    DevCond.opt_smooth_BendingWeight = OptBendCLI;
+  if (OptAdaptCLI >= 0) {
+    DevCond.opt_AdaptiveBend = (OptAdaptCLI > 0);
+    DevCond.opt_AdaptiveBendInverse = (OptAdaptCLI == 2);
+  }
+  if (FinAdaptCLI >= 0) {
+    DevCond.final_AdaptiveBend = (FinAdaptCLI > 0);
+    DevCond.final_AdaptiveBendInverse = (FinAdaptCLI == 2);
+  }
+  std::cout << "BENDCFG opt " << DevCond.opt_smooth_BendingWeight << " "
+            << DevCond.opt_AdaptiveBend << DevCond.opt_AdaptiveBendInverse
+            << " final " << DevCond.final_smooth_BendingWeight << " "
+            << DevCond.final_AdaptiveBend << DevCond.final_AdaptiveBendInverse
+            << std::endl;
   // Record the start time
   auto start_time = std::chrono::high_resolution_clock::now();
 
@@ -2988,8 +3612,19 @@ void BatchProcess() {
     DevCond.SType = STBBorderDist;
   
   PDeco.dynamic_smooth=true;
-  PDeco.BatchDecompose(Do_remove,PDeco.split_removal);
+  PDeco.progress_every = ProgressEvery;
+  PDeco.relax_paths = RelaxPaths;
+  PDeco.dynamics_smooth_steps = DynSmoothSteps;
+  // PDeco.local_update_rings = LocalUpdateRings;
+  // PDeco.early_reject_conditions = EarlyRejectConditions;
+  // the region of the global update is decided by the condition
+  DevCond.GlobalRings = LocalUpdateRings;
+  // PDeco.BatchDecompose(Do_remove,PDeco.split_removal);
+  // new library: BatchDecompose reads the split_removal member directly
+  PDeco.BatchDecompose(Do_remove);
   // PDeco.AddAllPaths();
+  std::cout << "Decomposition: " << PathSampl.SelectedPaths.size()
+            << " paths, " << PatchM.NumPatches() << " patches" << std::endl;
 
   // if (Do_remove) {
   //   DevCond.Init(MeshBox.Diag() * MaxDevErr,
@@ -3003,7 +3638,13 @@ void BatchProcess() {
   //   PDeco.RemoveSplitted();
   // }
 
-  if (!PDeco.dynamic_smooth) {
+  // if (!PDeco.dynamic_smooth) {
+  //   std::cout << "5 - Smoothing" << std::endl;
+  //   SmoothPaths();
+  // }
+  // always a final smoothing of the mesh with the paths as features, after
+  // the dynamic one during the decomposition (Final Smooth Steps, 0 = off)
+  if (smooth_steps > 0) {
     std::cout << "5 - Smoothing" << std::endl;
     SmoothPaths();
   }
@@ -3054,6 +3695,7 @@ void BatchProcess() {
   showSing = false;
   showCross = false;
   DrawMode = 2;
+  ViewMode = 1; // ruled surface
   //    showDevelopable=true;
   //    showInitialMeshingConstraints=true;
   //    showSing=false;
@@ -3173,7 +3815,11 @@ void SetDecomposeBar() {
     showSing = false;
     bool terminated = false;
     bool solved = false;
-    PDeco.AddNext(solved, terminated);
+    // PDeco.AddNext(solved, terminated);
+    // new library: AddNextCandidate returns whether a path has been added
+    bool added = false;
+    PDeco.AddNextCandidate(solved, added);
+    terminated = !added;
 
     UpdateColorsAfterPathChange();
 
@@ -3226,419 +3872,444 @@ void SetDecomposeBar() {
   ImGui::End();
   return;
 #else
-  //    if (ImGui::Button("remove Symm"))
-  //    {
-  //        RemoveSymmetryLineIfPossible();
-  //    }
+  // OLD interface (one window), replaced by SetConditionsBar + SetToolsBar
+//   //    if (ImGui::Button("remove Symm"))
+//   //    {
+//   //        RemoveSymmetryLineIfPossible();
+//   //    }
 
-  // Display radio buttons with labels for each option
-  ImGui::Text("Decomposition Methpd:");
-  ImGui::RadioButton("Ruling Patch", &DecoposeMethod, 0); // Selects "Option 1"
-  ImGui::SameLine();
-  ImGui::RadioButton("Voronoi", &DecoposeMethod, 1); // Selects "Option 2"
-  ImGui::SameLine();
-  ImGui::RadioButton("VSA", &DecoposeMethod, 2); // Selects "Option 3"
-  ImGui::SameLine();
-  ImGui::RadioButton("ARAP", &DecoposeMethod, 3); // Selects "Option 3"
+//   // Display radio buttons with labels for each option
+//   ImGui::Text("Decomposition Methpd:");
+//   ImGui::RadioButton("Ruling Patch", &DecoposeMethod, 0); // Selects "Option 1"
+//   ImGui::SameLine();
+//   ImGui::RadioButton("Voronoi", &DecoposeMethod, 1); // Selects "Option 2"
+//   ImGui::SameLine();
+//   ImGui::RadioButton("VSA", &DecoposeMethod, 2); // Selects "Option 3"
+//   ImGui::SameLine();
+//   ImGui::RadioButton("ARAP", &DecoposeMethod, 3); // Selects "Option 3"
 
-  // // Display the selected option
-  // ImGui::Text("Selected option: %d", selected_option);
+//   // // Display the selected option
+//   // ImGui::Text("Selected option: %d", selected_option);
 
-  switch (DecoposeMethod) {
-  case 0: {
-    single_sing_cond = false;
-    match_sing_cond = false;
-    arap_cond = false;
-    developability_cond = true;
-    if (ImGui::Button("BATCH RULING")) {
-      BatchProcess();
-    }
-    break;
-  }
-  case 1:
-  case 2: {
-    if (ImGui::Button("BATCH CLUSTER")) {
-      BatchProcessCluster();
-    }
-    ImGui::SliderInt("Num Cluster", &TargetCl, -1, 100);
-    ImGui::SliderInt("Error %", &EnergyPerc, -1, 100);
-    ImGui::SliderFloat("Border L", &BorderL, -1, MeshBox.Diag() * 30);
+//   switch (DecoposeMethod) {
+//   case 0: {
+//     single_sing_cond = false;
+//     match_sing_cond = false;
+//     arap_cond = false;
+//     developability_cond = true;
+//     if (ImGui::Button("BATCH RULING")) {
+//       BatchProcess();
+//     }
+//     break;
+//   }
+//   case 1:
+//   case 2: {
+//     if (ImGui::Button("BATCH CLUSTER")) {
+//       BatchProcessCluster();
+//     }
+//     ImGui::SliderInt("Num Cluster", &TargetCl, -1, 100);
+//     ImGui::SliderInt("Error %", &EnergyPerc, -1, 100);
+//     ImGui::SliderFloat("Border L", &BorderL, -1, MeshBox.Diag() * 30);
 
-    if (ClusterFaces.size() > 0)
-    if (ImGui::Button("Save Decomposition")) {
-        SaveClusterData();
-    }
-    ImGui::End();
-    return;
-    break;
-  }
+//     if (ClusterFaces.size() > 0)
+//     if (ImGui::Button("Save Decomposition")) {
+//         SaveClusterData();
+//     }
+//     ImGui::End();
+//     return;
+//     break;
+//   }
 
-  case 3: {
-    single_sing_cond = false;
-    match_sing_cond = false;
-    arap_cond = true;
-    developability_cond = false;
-    if (ImGui::Button("BATCH ARAP")) {
-      BatchProcess();
-    }
-    ImGui::End();
-    return;
-    break;
-  }
-  default:
-    assert(0);
-  }
+//   case 3: {
+//     single_sing_cond = false;
+//     match_sing_cond = false;
+//     arap_cond = true;
+//     developability_cond = false;
+//     if (ImGui::Button("BATCH ARAP")) {
+//       BatchProcess();
+//     }
+//     ImGui::End();
+//     return;
+//     break;
+//   }
+//   default:
+//     assert(0);
+//   }
 
-  // if (DecoposeMethod == 0) {
-  //   if (ImGui::Button("BATCH PROCESS")) {
-  //     BatchProcess();
-  //   }
-  // } else {
-  //   if (ImGui::Button("BATCH PROCESS")) {
-  //     BatchProcessCluster();
-  //     // if (DecoposeMethod==0)
-  //   }
+//   // if (DecoposeMethod == 0) {
+//   //   if (ImGui::Button("BATCH PROCESS")) {
+//   //     BatchProcess();
+//   //   }
+//   // } else {
+//   //   if (ImGui::Button("BATCH PROCESS")) {
+//   //     BatchProcessCluster();
+//   //     // if (DecoposeMethod==0)
+//   //   }
 
-  //   // int myInt = 0;
-  //   ImGui::SliderInt("Num Cluster", &TargetCl, -1, 100);
-  //   // ScalarType CurrL=
-  //   ImGui::SliderInt("Error %", &EnergyPerc, -1, 100);
-  //   ImGui::SliderFloat("Border L", &BorderL, -1, MeshBox.Diag() * 30);
+//   //   // int myInt = 0;
+//   //   ImGui::SliderInt("Num Cluster", &TargetCl, -1, 100);
+//   //   // ScalarType CurrL=
+//   //   ImGui::SliderInt("Error %", &EnergyPerc, -1, 100);
+//   //   ImGui::SliderFloat("Border L", &BorderL, -1, MeshBox.Diag() * 30);
 
-  //   if (ClusterFaces.size() > 0)
-  //     if (ImGui::Button("Save Decomposition")) {
-  //       SaveClusterData();
-  //       // BatchProcessCluster();
-  //       // if (DecoposeMethod==0)
-  //     }
-  //   ImGui::End();
-  //   return;
-  // }
+//   //   if (ClusterFaces.size() > 0)
+//   //     if (ImGui::Button("Save Decomposition")) {
+//   //       SaveClusterData();
+//   //       // BatchProcessCluster();
+//   //       // if (DecoposeMethod==0)
+//   //     }
+//   //   ImGui::End();
+//   //   return;
+//   // }
 
-  ImGui::SameLine();
-  ImGui::Checkbox("Symmetry", &Symmetrize);
-  ImGui::SameLine();
-  ImGui::Checkbox("SVG", &EtractSVG);
-  ImGui::SameLine();
-  ImGui::Checkbox("Final Remove", &Do_remove);
+//   ImGui::SameLine();
+//   ImGui::Checkbox("Symmetry", &Symmetrize);
+//   ImGui::SameLine();
+//   ImGui::Checkbox("SVG", &EtractSVG);
+//   ImGui::SameLine();
+//   ImGui::Checkbox("Final Remove", &Do_remove);
 
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "PREPROCESS");
-  if (has_cross_field) {
-    if (ImGui::Button("Refine Where needed")) {
-      RefineStep();
-    }
-  }
-  if (ImGui::Button("Split Symmetry")) {
-    SplitMeshPlane();
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Reassemble Symmetry")) {
-    ReassembleMesh();
-  }
-  //    if (ImGui::Button("Screenshot de"))
-  //    {
-  //        SaveScreenShots();
-  //    }
-  //    style.Colors[ImGuiCol_Button] = defaultButtonColor;
-  //    style.Colors[ImGuiCol_ButtonHovered] =  defaultButtonColor;
-  //    style.Colors[ImGuiCol_ButtonActive] =  defaultButtonColor;
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "PREPROCESS");
+//   if (has_cross_field) {
+//     if (ImGui::Button("Refine Where needed")) {
+//       RefineStep();
+//     }
+//   }
+//   if (ImGui::Button("Split Symmetry")) {
+//     SplitMeshPlane();
+//   }
+//   ImGui::SameLine();
+//   if (ImGui::Button("Reassemble Symmetry")) {
+//     ReassembleMesh();
+//   }
+//   //    if (ImGui::Button("Screenshot de"))
+//   //    {
+//   //        SaveScreenShots();
+//   //    }
+//   //    style.Colors[ImGuiCol_Button] = defaultButtonColor;
+//   //    style.Colors[ImGuiCol_ButtonHovered] =  defaultButtonColor;
+//   //    style.Colors[ImGuiCol_ButtonActive] =  defaultButtonColor;
 
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "GRAPH");
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "GRAPH");
 
-  ImGui::SliderFloat("Drift", &drift_penalty, 0, 1000);
-  ImGui::SliderFloat("Max Angle", &maxAngle, 0, 90);
-  ImGui::InputInt("Diffuse Step", &diffuse_step);
+//   ImGui::SliderFloat("Drift", &drift_penalty, 0, 1000);
+//   ImGui::SliderFloat("Max Angle", &maxAngle, 0, 90);
+//   ImGui::InputInt("Diffuse Step", &diffuse_step);
 
-  //    if (ImGui::Button("Init Patches"))
-  //    {
-  //        InitPatches();
-  //    }
+//   //    if (ImGui::Button("Init Patches"))
+//   //    {
+//   //        InitPatches();
+//   //    }
 
-  ImGui::Separator();
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "DECOMPOSITION");
+//   ImGui::Separator();
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "DECOMPOSITION");
 
-  ImGui::SetNextItemWidth(100);
-  ImGui::InputInt("Samples", &PathSampl.NumSamples);
+//   ImGui::SetNextItemWidth(100);
+//   ImGui::InputInt("Samples", &PathSampl.NumSamples);
 
-  // ImGui::TextColored(ImVec4(0, 0, 1, 1), "structure");
-  // ImGui::Checkbox("Darts", &PDeco.allow_darts);
-  // ImGui::SameLine();
-  // ImGui::Checkbox("Concave", &PDeco.allow_concave);
+//   // ImGui::TextColored(ImVec4(0, 0, 1, 1), "structure");
+//   // ImGui::Checkbox("Darts", &PDeco.allow_darts);
+//   // ImGui::SameLine();
+//   // ImGui::Checkbox("Concave", &PDeco.allow_concave);
 
-  //    ImGui::TextColored(ImVec4(0, 0, 1, 1), "topology");
-  //    ImGui::Checkbox("1 Boundary", &single_boundary_cond);
-  //    ImGui::SameLine();
-  //    ImGui::Checkbox("Disk Like", &disk_like_cond);
+//   //    ImGui::TextColored(ImVec4(0, 0, 1, 1), "topology");
+//   //    ImGui::Checkbox("1 Boundary", &single_boundary_cond);
+//   //    ImGui::SameLine();
+//   //    ImGui::Checkbox("Disk Like", &disk_like_cond);
 
-  // ImGui::TextColored(ImVec4(0, 0, 1, 1), "singularity");
-  // ImGui::Checkbox("1 Sing Patch", &single_sing_cond);
-  // ImGui::SameLine();
-  // ImGui::Checkbox("Sing Match", &match_sing_cond);
+//   // ImGui::TextColored(ImVec4(0, 0, 1, 1), "singularity");
+//   // ImGui::Checkbox("1 Sing Patch", &single_sing_cond);
+//   // ImGui::SameLine();
+//   // ImGui::Checkbox("Sing Match", &match_sing_cond);
 
-  ImGui::TextColored(ImVec4(0, 0, 1, 1), "sides");
-  // ImGui::SetNextItemWidth(50);
-  // ImGui::InputInt("Min Sides",&MinSides,0);
-  // ImGui::SameLine();
-  ImGui::SetNextItemWidth(50);
-  ImGui::InputInt("Max Sides", &MaxSides, 0);
+//   ImGui::TextColored(ImVec4(0, 0, 1, 1), "sides");
+//   // ImGui::SetNextItemWidth(50);
+//   // ImGui::InputInt("Min Sides",&MinSides,0);
+//   // ImGui::SameLine();
+//   ImGui::SetNextItemWidth(50);
+//   ImGui::InputInt("Max Sides", &MaxSides, 0);
 
-  ImGui::TextColored(ImVec4(0, 0, 1, 1), "developability");
-  ImGui::Checkbox("Developability", &developability_cond);
-  float MaxDevErrf = (float)MaxDevErr;
-  // ImGui::SameLine();
-  ImGui::SetNextItemWidth(100);
-  ImGui::InputFloat("Max Dev Error", &MaxDevErrf);
-  MaxDevErr = (ScalarType)MaxDevErrf;
+//   ImGui::TextColored(ImVec4(0, 0, 1, 1), "developability");
+//   ImGui::Checkbox("Developability", &developability_cond);
+//   ImGui::Checkbox("Gauss Curv", &gauss_cond);
+//   ImGui::SameLine();
+//   ImGui::SetNextItemWidth(100);
+//   ImGui::InputFloat("Max Gauss (deg)", &MaxGaussCurv);
+//   ImGui::SetNextItemWidth(100);
+//   if (ImGui::InputInt("Local Solve Rings (-1 global)", &LocalUpdateRings))
+//     LocalUpdateRings = std::max(-1, LocalUpdateRings);
+//   // PDeco.local_update_rings = LocalUpdateRings;
+//   // ImGui::Checkbox("Early Reject", &EarlyRejectConditions);
+//   // PDeco.early_reject_conditions = EarlyRejectConditions;
+//   DevCond.GlobalRings = LocalUpdateRings;
+//   ImGui::Checkbox("Relax Paths", &RelaxPaths);
+//   PDeco.relax_paths = RelaxPaths;
+//   ImGui::SameLine();
+//   ImGui::SetNextItemWidth(80);
+//   if (ImGui::InputInt("Dyn Smooth Steps", &DynSmoothSteps))
+//     DynSmoothSteps = std::max(0, DynSmoothSteps);
+//   PDeco.dynamics_smooth_steps = DynSmoothSteps;
+//   float MaxDevErrf = (float)MaxDevErr;
+//   // ImGui::SameLine();
+//   ImGui::SetNextItemWidth(100);
+//   ImGui::InputFloat("Max Dev Error", &MaxDevErrf);
+//   MaxDevErr = (ScalarType)MaxDevErrf;
 
-  float optRule = opt_ruling_constant;
-  ImGui::SetNextItemWidth(100);
-  ImGui::InputFloat("Optimize Ruling Dens", &optRule);
-  optRule = std::max(optRule, (float)DEV_INTERVAL / 2);
-  optRule = std::min(optRule, 0.1f);
-  opt_ruling_constant = (ScalarType)optRule;
-  DevCond.Init(MeshBox.Diag() * MaxDevErr,
-               MeshBox.Diag() * opt_ruling_constant);
+//   float optRule = opt_ruling_constant;
+//   ImGui::SetNextItemWidth(100);
+//   ImGui::InputFloat("Optimize Ruling Dens", &optRule);
+//   optRule = std::max(optRule, (float)DEV_INTERVAL / 2);
+//   optRule = std::min(optRule, 0.1f);
+//   opt_ruling_constant = (ScalarType)optRule;
+//   DevCond.Init(MeshBox.Diag() * MaxDevErr,
+//                MeshBox.Diag() * opt_ruling_constant);
 
-  float smoothBordOpt = DevCond.opt_smooth_BorderSmooth;
-  ImGui::SetNextItemWidth(50);
-  ImGui::InputFloat("Opt Smooth Bord", &smoothBordOpt);
-  DevCond.opt_smooth_BorderSmooth = (ScalarType)smoothBordOpt;
-  ImGui::SameLine();
+//   float smoothBordOpt = DevCond.opt_smooth_BorderSmooth;
+//   ImGui::SetNextItemWidth(50);
+//   ImGui::InputFloat("Opt Smooth Bord", &smoothBordOpt);
+//   DevCond.opt_smooth_BorderSmooth = (ScalarType)smoothBordOpt;
+//   ImGui::SameLine();
 
-  float smoothBendOpt = DevCond.opt_smooth_BendingWeight;
-  ImGui::SetNextItemWidth(50);
-  ImGui::InputFloat("Opt Smooth Bend", &smoothBendOpt);
-  DevCond.opt_smooth_BendingWeight = (ScalarType)smoothBendOpt;
-  ImGui::SameLine();
-  ImGui::Checkbox("Opt Adaptive Bend", &DevCond.final_AdaptiveBend);
+//   float smoothBendOpt = DevCond.opt_smooth_BendingWeight;
+//   ImGui::SetNextItemWidth(50);
+//   ImGui::InputFloat("Opt Smooth Bend", &smoothBendOpt);
+//   DevCond.opt_smooth_BendingWeight = (ScalarType)smoothBendOpt;
+//   ImGui::SameLine();
+//   ImGui::Checkbox("Opt Adaptive Bend", &DevCond.final_AdaptiveBend);
 
-  float anchorWOpt = DevCond.opt_smoot_AnchorPointsWeight;
-  ImGui::SetNextItemWidth(50);
-  ImGui::InputFloat("Opt Anchor Weight", &anchorWOpt);
-  DevCond.opt_smoot_AnchorPointsWeight = (ScalarType)anchorWOpt;
+//   float anchorWOpt = DevCond.opt_smoot_AnchorPointsWeight;
+//   ImGui::SetNextItemWidth(50);
+//   ImGui::InputFloat("Opt Anchor Weight", &anchorWOpt);
+//   DevCond.opt_smoot_AnchorPointsWeight = (ScalarType)anchorWOpt;
 
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(50);
-  ImGui::Checkbox("Opt Bilaplacian", &DevCond.opt_bilaplacian);
+//   ImGui::SameLine();
+//   ImGui::SetNextItemWidth(50);
+//   ImGui::Checkbox("Opt Bilaplacian", &DevCond.opt_bilaplacian);
 
-  static const char *ruleModeOpt[] = {"Stochastic", "Border"};
+//   static const char *ruleModeOpt[] = {"Stochastic", "Border"};
 
-  ImGui::SetNextItemWidth(100);
-  ImGui::Combo("Rule Mode Optimization", &RulingModeOpt, ruleModeOpt,
-               IM_ARRAYSIZE(ruleModeOpt));
+//   ImGui::SetNextItemWidth(100);
+//   ImGui::Combo("Rule Mode Optimization", &RulingModeOpt, ruleModeOpt,
+//                IM_ARRAYSIZE(ruleModeOpt));
 
-  //    ImGui::InputFloat("Max Dev Error", &MaxDevErrf);
-  //    MaxDevErr=(ScalarType)MaxDevErrf;
+//   //    ImGui::InputFloat("Max Dev Error", &MaxDevErrf);
+//   //    MaxDevErr=(ScalarType)MaxDevErrf;
 
-  //    float ruling_spacef=(float)ruling_space;
-  //    //ImGui::SameLine();
-  //    ImGui::SetNextItemWidth(100);
-  //    ImGui::InputFloat("Ruling Space", &ruling_spacef);
-  //    ruling_space=(ScalarType)ruling_spacef;
+//   //    float ruling_spacef=(float)ruling_space;
+//   //    //ImGui::SameLine();
+//   //    ImGui::SetNextItemWidth(100);
+//   //    ImGui::InputFloat("Ruling Space", &ruling_spacef);
+//   //    ruling_space=(ScalarType)ruling_spacef;
 
-  //    float ruling_space_remf=(float)ruling_remove;
-  //    //ImGui::SameLine();
-  //    ImGui::SetNextItemWidth(100);
-  //    ImGui::InputFloat("Ruling Space Remove", &ruling_space_remf);
-  //    ruling_remove=(ScalarType)ruling_space_remf;
+//   //    float ruling_space_remf=(float)ruling_remove;
+//   //    //ImGui::SameLine();
+//   //    ImGui::SetNextItemWidth(100);
+//   //    ImGui::InputFloat("Ruling Space Remove", &ruling_space_remf);
+//   //    ruling_remove=(ScalarType)ruling_space_remf;
 
-  //    float ruling_remove_splitf=(float)ruling_remove_split;
-  //    //ImGui::SameLine();
-  //    ImGui::SetNextItemWidth(100);
-  //    ImGui::InputFloat("Ruling Space Split", &ruling_remove_splitf);
-  //    ruling_remove_split=(ScalarType)ruling_remove_splitf;
+//   //    float ruling_remove_splitf=(float)ruling_remove_split;
+//   //    //ImGui::SameLine();
+//   //    ImGui::SetNextItemWidth(100);
+//   //    ImGui::InputFloat("Ruling Space Split", &ruling_remove_splitf);
+//   //    ruling_remove_split=(ScalarType)ruling_remove_splitf;
 
-  ImGui::Checkbox("Final Split", &PDeco.split_removal);
+//   ImGui::Checkbox("Final Split", &PDeco.split_removal);
 
-  bool needUpdate = UpdateConditions();
-  if (needUpdate)
-    InitConditions();
+//   bool needUpdate = UpdateConditions();
+//   if (needUpdate)
+//     InitConditions();
 
-  ImGui::Separator();
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "FINAL OPTIMIZATION");
+//   ImGui::Separator();
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "FINAL OPTIMIZATION");
 
-  float smoothBord = DevCond.final_smooth_BorderSmooth;
-  ImGui::SetNextItemWidth(50);
-  ImGui::InputFloat("F Smooth Bord", &smoothBord);
-  DevCond.final_smooth_BorderSmooth = (ScalarType)smoothBord;
-  ImGui::SameLine();
+//   float smoothBord = DevCond.final_smooth_BorderSmooth;
+//   ImGui::SetNextItemWidth(50);
+//   ImGui::InputFloat("F Smooth Bord", &smoothBord);
+//   DevCond.final_smooth_BorderSmooth = (ScalarType)smoothBord;
+//   ImGui::SameLine();
 
-  float smoothBend = DevCond.final_smooth_BendingWeight;
-  ImGui::SetNextItemWidth(50);
-  ImGui::InputFloat("F Smooth Bend", &smoothBend);
-  DevCond.final_smooth_BendingWeight = (ScalarType)smoothBend;
-  ImGui::SameLine();
-  ImGui::Checkbox("F Adaptive Bend", &DevCond.final_AdaptiveBend);
+//   float smoothBend = DevCond.final_smooth_BendingWeight;
+//   ImGui::SetNextItemWidth(50);
+//   ImGui::InputFloat("F Smooth Bend", &smoothBend);
+//   DevCond.final_smooth_BendingWeight = (ScalarType)smoothBend;
+//   ImGui::SameLine();
+//   ImGui::Checkbox("F Adaptive Bend", &DevCond.final_AdaptiveBend);
 
-  float anchorW = DevCond.final_smoot_AnchorPointsWeight;
-  ImGui::SetNextItemWidth(50);
-  ImGui::InputFloat("F Anchor Weight", &anchorW);
-  DevCond.final_smoot_AnchorPointsWeight = (ScalarType)anchorW;
+//   float anchorW = DevCond.final_smoot_AnchorPointsWeight;
+//   ImGui::SetNextItemWidth(50);
+//   ImGui::InputFloat("F Anchor Weight", &anchorW);
+//   DevCond.final_smoot_AnchorPointsWeight = (ScalarType)anchorW;
 
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(50);
-  ImGui::Checkbox("F Bilaplacian", &DevCond.final_bilaplacian);
-  ImGui::SameLine();
-  ImGui::Checkbox("F Reproject", &DevCond.final_reproject);
+//   ImGui::SameLine();
+//   ImGui::SetNextItemWidth(50);
+//   ImGui::Checkbox("F Bilaplacian", &DevCond.final_bilaplacian);
+//   ImGui::SameLine();
+//   ImGui::Checkbox("F Reproject", &DevCond.final_reproject);
 
-  // ImGui::Checkbox("Dynamic Smooth", &PDeco.dynamic_smooth);
-  // ImGui::SameLine();
+//   // ImGui::Checkbox("Dynamic Smooth", &PDeco.dynamic_smooth);
+//   // ImGui::SameLine();
 
-  float finalRule = final_ruling_constant;
-  ImGui::InputFloat("Final Ruling Dens Ratio", &finalRule);
-  finalRule = std::max(finalRule, 0.2f);
-  finalRule = std::min(finalRule, 1.f);
-  final_ruling_constant = (ScalarType)finalRule;
+//   float finalRule = final_ruling_constant;
+//   ImGui::InputFloat("Final Ruling Dens Ratio", &finalRule);
+//   finalRule = std::max(finalRule, 0.2f);
+//   finalRule = std::min(finalRule, 1.f);
+//   final_ruling_constant = (ScalarType)finalRule;
 
-  static const char *ruleModeFinal[] = {"Stochastic", "Border"};
-  ImGui::SetNextItemWidth(100);
-  ImGui::Combo("Rule Mode Final", &RulingModeFinal, ruleModeFinal,
-               IM_ARRAYSIZE(ruleModeFinal));
+//   static const char *ruleModeFinal[] = {"Stochastic", "Border"};
+//   ImGui::SetNextItemWidth(100);
+//   ImGui::Combo("Rule Mode Final", &RulingModeFinal, ruleModeFinal,
+//                IM_ARRAYSIZE(ruleModeFinal));
 
-  ImGui::SetNextItemWidth(100);
-  ImGui::InputInt("Smooth Steps", &smooth_steps);
-  ImGui::SameLine();
-  if (ImGui::Button("Smooth"))
-    SmoothPaths();
+//   ImGui::SetNextItemWidth(100);
+//   ImGui::InputInt("Smooth Steps", &smooth_steps);
+//   ImGui::SameLine();
+//   if (ImGui::Button("Smooth"))
+//     SmoothPaths();
 
-  if (PatchM.NumPatches() != 0) {
+//   if (PatchM.NumPatches() != 0) {
 
-    if (ImGui::Button("Update Develop")) {
-      ReupdateDevelopFromScratch();
-      RemeshWithRuling();
-    }
-  }
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "ITERATIVE OPTIMIZATION");
+//     if (ImGui::Button("Update Develop")) {
+//       ReupdateDevelopFromScratch();
+//       RemeshWithRuling();
+//     }
+//   }
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "ITERATIVE OPTIMIZATION");
 
-  ImGui::SetNextItemWidth(80);
-  ImGui::InputInt("Iteration", &IteOpt);
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(80);
-  ImGui::Checkbox("Fix All B", &IteFixAllBorder);
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(80);
-  ImGui::Checkbox("Fix All C", &IteFixAllCorner);
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(80);
-  ImGui::Checkbox("Fix All BC", &IteFixBorderCorner);
+//   ImGui::SetNextItemWidth(80);
+//   ImGui::InputInt("Iteration", &IteOpt);
+//   ImGui::SameLine();
+//   ImGui::SetNextItemWidth(80);
+//   ImGui::Checkbox("Fix All B", &IteFixAllBorder);
+//   ImGui::SameLine();
+//   ImGui::SetNextItemWidth(80);
+//   ImGui::Checkbox("Fix All C", &IteFixAllCorner);
+//   ImGui::SameLine();
+//   ImGui::SetNextItemWidth(80);
+//   ImGui::Checkbox("Fix All BC", &IteFixBorderCorner);
 
-  // if (PatchM.NumPatches() == 0)
-  // {
-  //     ImGui::End();
-  //     return;
-  // }
+//   // if (PatchM.NumPatches() == 0)
+//   // {
+//   //     ImGui::End();
+//   //     return;
+//   // }
 
-  if (ImGui::Button("Update Develop Iterative")) {
-    IterativeReupdateDevelopFromScratch(IteOpt, IteFixAllBorder,
-                                        IteFixAllCorner, IteFixBorderCorner);
-    RemeshWithRuling();
-    ParametrizeSolved();
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Remesh")) {
-    RemeshWithRuling();
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Parametrise")) {
-    ParametrizeSolved();
-  }
-  // ImGui::Checkbox("Final Remove", &Do_remove);
+//   if (ImGui::Button("Update Develop Iterative")) {
+//     IterativeReupdateDevelopFromScratch(IteOpt, IteFixAllBorder,
+//                                         IteFixAllCorner, IteFixBorderCorner);
+//     RemeshWithRuling();
+//     ParametrizeSolved();
+//   }
+//   ImGui::SameLine();
+//   if (ImGui::Button("Remesh")) {
+//     RemeshWithRuling();
+//   }
+//   ImGui::SameLine();
+//   if (ImGui::Button("Parametrise")) {
+//     ParametrizeSolved();
+//   }
+//   // ImGui::Checkbox("Final Remove", &Do_remove);
 
-  ImGui::Separator();
+//   ImGui::Separator();
 
-  ImGui::TextColored(ImVec4(1, 0, 1, 1), "PROCESS PIPELINE");
+//   ImGui::TextColored(ImVec4(1, 0, 1, 1), "PROCESS PIPELINE");
 
-  if (!has_cross_field) {
-    ImGui::End();
-    return;
-  }
+//   if (!has_cross_field) {
+//     ImGui::End();
+//     return;
+//   }
 
-  if (ImGui::Button("Init Graph")) {
-    InitGraph();
-    has_graph = true;
-    showCross = false;
-  }
+//   if (ImGui::Button("Init Graph")) {
+//     InitGraph();
+//     has_graph = true;
+//     showCross = false;
+//   }
 
-  if (!has_graph) {
-    ImGui::End();
-    return;
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Init Tracing")) {
-    InitTracing();
-    InitPatches();
-    has_init_patches = true;
-  }
-  if (!has_init_patches) {
-    ImGui::End();
-    return;
-  }
+//   if (!has_graph) {
+//     ImGui::End();
+//     return;
+//   }
+//   ImGui::SameLine();
+//   if (ImGui::Button("Init Tracing")) {
+//     InitTracing();
+//     InitPatches();
+//     has_init_patches = true;
+//   }
+//   if (!has_init_patches) {
+//     ImGui::End();
+//     return;
+//   }
 
-  if (ImGui::Button("Add Next")) {
-    bool terminated = false;
-    bool solved = false;
-    PDeco.AddNext(solved, terminated);
+//   if (ImGui::Button("Add Next")) {
+//     bool terminated = false;
+//     bool solved = false;
+//     // PDeco.AddNext(solved, terminated);
+//     // new library: AddNextCandidate returns whether a path has been added
+//     bool added = false;
+//     PDeco.AddNextCandidate(solved, added);
+//     terminated = !added;
 
-    UpdateColorsAfterPathChange();
+//     UpdateColorsAfterPathChange();
 
-    Geo::getFFAdjacency(DevCond.DData.RefinedFaces, NextFRefinedSolved,
-                        NextERefinedSolved);
-    Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D,
-                        DevCond.DData.RefinedFaces, FaceNormalsRefinedSolved,
-                        VertNormalsRefinedSolved);
+//     Geo::getFFAdjacency(DevCond.DData.RefinedFaces, NextFRefinedSolved,
+//                         NextERefinedSolved);
+//     Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D,
+//                         DevCond.DData.RefinedFaces, FaceNormalsRefinedSolved,
+//                         VertNormalsRefinedSolved);
 
-    Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D,
-                        DevCond.DData.RefinedFaces, FaceNormalsRefinedTarget,
-                        VertNormalsRefinedTarget);
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Remove")) {
-    PDeco.RemoveNextIfPossible();
+//     Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D,
+//                         DevCond.DData.RefinedFaces, FaceNormalsRefinedTarget,
+//                         VertNormalsRefinedTarget);
+//   }
+//   ImGui::SameLine();
+//   if (ImGui::Button("Remove")) {
+//     PDeco.RemoveNextIfPossible();
 
-    UpdateColorsAfterPathChange();
+//     UpdateColorsAfterPathChange();
 
-    Geo::getFFAdjacency(DevCond.DData.RefinedFaces, NextFRefinedSolved,
-                        NextERefinedSolved);
-    Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D,
-                        DevCond.DData.RefinedFaces, FaceNormalsRefinedSolved,
-                        VertNormalsRefinedSolved);
+//     Geo::getFFAdjacency(DevCond.DData.RefinedFaces, NextFRefinedSolved,
+//                         NextERefinedSolved);
+//     Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D,
+//                         DevCond.DData.RefinedFaces, FaceNormalsRefinedSolved,
+//                         VertNormalsRefinedSolved);
 
-    Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D,
-                        DevCond.DData.RefinedFaces, FaceNormalsRefinedTarget,
-                        VertNormalsRefinedTarget);
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Resample")) {
-    PDeco.RetraceOnUnsolved();
-  }
+//     Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D,
+//                         DevCond.DData.RefinedFaces, FaceNormalsRefinedTarget,
+//                         VertNormalsRefinedTarget);
+//   }
+//   ImGui::SameLine();
+//   if (ImGui::Button("Resample")) {
+//     // PDeco.RetraceOnUnsolved();
+//     // new library: set the sampling space on unsolved patches and retrace
+//     PDeco.InitSampling(true);
+//     PDeco.RetraceCandidates();
+//   }
 
-  if (ImGui::Button("Decompose")) {
-    PDeco.Decompose(Do_remove);
-    UpdateColorsAfterPathChange();
-  }
+//   if (ImGui::Button("Decompose")) {
+//     PDeco.Decompose(Do_remove);
+//     UpdateColorsAfterPathChange();
+//   }
 
-  // ImGui::SetNextItemWidth(100);
-  // ImGui::InputInt("Smooth Steps", &smooth_steps);
-  // ImGui::SameLine();
-  // if (ImGui::Button("Smooth"))
-  //     SmoothPaths();
+//   // ImGui::SetNextItemWidth(100);
+//   // ImGui::InputInt("Smooth Steps", &smooth_steps);
+//   // ImGui::SameLine();
+//   // if (ImGui::Button("Smooth"))
+//   //     SmoothPaths();
 
-  // if (ImGui::Button("Update Develop"))
-  // {
-  //     ReupdateDevelopFromScratch();
-  //     RemeshWithRuling();
-  // }
-  // ImGui::SameLine();
-  // if (ImGui::Button("Remesh"))
-  // {
-  //     RemeshWithRuling();
-  // }
-  // ImGui::SameLine();
-  // if (ImGui::Button("Parametrise"))
-  // {
-  //     ParametrizeSolved();
-  // }
-
+//   // if (ImGui::Button("Update Develop"))
+//   // {
+//   //     ReupdateDevelopFromScratch();
+//   //     RemeshWithRuling();
+//   // }
+//   // ImGui::SameLine();
+//   // if (ImGui::Button("Remesh"))
+//   // {
+//   //     RemeshWithRuling();
+//   // }
+//   // ImGui::SameLine();
+//   // if (ImGui::Button("Parametrise"))
+//   // {
+//   //     ParametrizeSolved();
+//   // }
   ImGui::End();
 #endif
 }
@@ -3883,6 +4554,484 @@ void SetExportBar() {
   ImGui::End();
 }
 
+// condition names in yellow (as in FlowLoops)
+static const ImVec4 GUIConditionColor(1, 1, 0, 1);
+static const ImVec4 GUISectionColor(1, 0, 1, 1);
+
+// window with all the conditions of the decomposition
+void SetConditionsBar() {
+  ImGui::Begin("Conditions", NULL, ImGuiWindowFlags_AlwaysAutoResize);
+
+  // only the ruling patch decomposition (Voronoi, VSA and ARAP removed)
+  DecoposeMethod = 0;
+  single_sing_cond = false;
+  match_sing_cond = false;
+  arap_cond = false;
+  developability_cond = true;
+
+  ImGui::TextColored(GUIConditionColor, "SIDES");
+  ImGui::SetNextItemWidth(50);
+  ImGui::InputInt("Max Sides", &MaxSides, 0);
+
+  ImGui::Separator();
+  ImGui::TextColored(GUIConditionColor, "DEVELOPABILITY");
+  // ImGui::Checkbox("Developability", &developability_cond);
+  // (always on for the ruling patch decomposition, it was forced every frame)
+
+  // local (changed patches + rings) or global update and check
+  int SolveMode = LocalSolve ? 0 : 1;
+  ImGui::RadioButton("Local", &SolveMode, 0);
+  ImGui::SameLine();
+  ImGui::RadioButton("Global", &SolveMode, 1);
+  LocalSolve = (SolveMode == 0);
+  if (LocalSolve) {
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(80);
+    if (ImGui::InputInt("Rings", &LocalSolveRings))
+      LocalSolveRings = std::max(0, LocalSolveRings);
+  }
+  LocalUpdateRings = LocalSolve ? LocalSolveRings : -1;
+  DevCond.GlobalRings = LocalUpdateRings;
+
+  float MaxDevErrf = (float)MaxDevErr;
+  ImGui::SetNextItemWidth(100);
+  ImGui::InputFloat("Max Dev Error", &MaxDevErrf);
+  MaxDevErr = (ScalarType)MaxDevErrf;
+
+  // advanced parameters of the developability condition (ruling sampling and
+  // weights of the global solve used during the decomposition; the final
+  // deformation has its own weights in the Tools window)
+  if (ImGui::TreeNode("Advanced")) {
+    float optRule = opt_ruling_constant;
+    ImGui::SetNextItemWidth(100);
+    // ImGui::InputFloat("Optimize Ruling Dens", &optRule);
+    ImGui::InputFloat("Ruling Density", &optRule);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("spacing of the sampled rulings (fraction of the bbox diagonal)");
+    optRule = std::max(optRule, (float)DEV_INTERVAL / 2);
+    optRule = std::min(optRule, 0.1f);
+    opt_ruling_constant = (ScalarType)optRule;
+
+    static const char *ruleModeOpt[] = {"Stochastic", "Border"};
+    ImGui::SetNextItemWidth(100);
+    ImGui::Combo("Rule Mode Optimization", &RulingModeOpt, ruleModeOpt,
+                 IM_ARRAYSIZE(ruleModeOpt));
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("ruling sampler used while decomposing (the final one is in Tools)");
+
+    // ImGui::SetNextItemWidth(100);
+    // if (ImGui::InputInt("Local Solve Rings (-1 global)", &LocalUpdateRings))
+    //   LocalUpdateRings = std::max(-1, LocalUpdateRings);
+    // DevCond.GlobalRings = LocalUpdateRings;
+    // (now the Local / Global switch at the top of the condition)
+
+    // smoothness of the patch borders
+    ImGui::TextDisabled("Smooth Line");
+    float smoothBordOpt = DevCond.opt_smooth_BorderSmooth;
+    ImGui::SetNextItemWidth(50);
+    // ImGui::InputFloat("Opt Smooth Bord", &smoothBordOpt);
+    ImGui::InputFloat("Smooth Border", &smoothBordOpt);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("weight of the smoothness of the patch borders (0 = off)");
+    DevCond.opt_smooth_BorderSmooth = (ScalarType)smoothBordOpt;
+    ImGui::SameLine();
+    ImGui::Checkbox("Bilaplacian", &DevCond.opt_bilaplacian);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("5-vertex bilaplacian along the border instead of edge length");
+
+    // smoothness of the bending across the rulings
+    ImGui::TextDisabled("Smooth Bending");
+    float smoothBendOpt = DevCond.opt_smooth_BendingWeight;
+    ImGui::SetNextItemWidth(50);
+    // ImGui::InputFloat("Opt Smooth Bend", &smoothBendOpt);
+    ImGui::InputFloat("Smooth Bend", &smoothBendOpt);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("weight of the bending smoothness across the rulings (0 = off)");
+    DevCond.opt_smooth_BendingWeight = (ScalarType)smoothBendOpt;
+    ImGui::SameLine();
+    // ImGui::Checkbox("Opt Adaptive Bend", &DevCond.final_AdaptiveBend);
+    // (it changed the final parameter instead of the optimization one)
+    ImGui::Checkbox("Adaptive Bend", &DevCond.opt_AdaptiveBend);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Smooth Bend x (1 - AvgAnisotropy/0.4), one factor per patch");
+    ImGui::SameLine();
+    ImGui::Checkbox("Inverse", &DevCond.opt_AdaptiveBendInverse);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("inverted adaptive factor: Smooth Bend x min(AvgAnisotropy/0.4, 1)");
+
+    // attraction to the target
+    ImGui::TextDisabled("Anchor");
+    float anchorWOpt = DevCond.opt_smoot_AnchorPointsWeight;
+    ImGui::SetNextItemWidth(50);
+    // ImGui::InputFloat("Opt Anchor Weight", &anchorWOpt);
+    ImGui::InputFloat("Anchor Weight", &anchorWOpt);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("soft attraction of the patch side vertices to their target position (0 = off)");
+    DevCond.opt_smoot_AnchorPointsWeight = (ScalarType)anchorWOpt;
+    ImGui::TreePop();
+  }
+  DevCond.Init(MeshBox.Diag() * MaxDevErr,
+               MeshBox.Diag() * opt_ruling_constant);
+
+  ImGui::Separator();
+  ImGui::TextColored(GUIConditionColor, "GAUSSIAN CURVATURE");
+  ImGui::Checkbox("Use", &gauss_cond);
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(100);
+  ImGui::InputFloat("Max Total Curvature (deg)", &MaxGaussCurv);
+
+  bool needUpdate = UpdateConditions();
+  if (needUpdate)
+    InitConditions();
+
+  ImGui::End();
+}
+
+// window with the tools: batch, decomposition options, final optimization,
+// export and the step by step commands
+void SetToolsBar() {
+  ImGui::Begin("Tools", NULL, ImGuiWindowFlags_AlwaysAutoResize);
+
+  if (ImGui::Button("BATCH RULING")) {
+    BatchProcess();
+  }
+  ImGui::SameLine();
+  ImGui::Checkbox("Symmetry", &Symmetrize);
+  if (Symmetrize) {
+    ImGui::SameLine();
+    ImGui::Checkbox("Check Sym Line", &SymmetryCheckDev);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("remove the symmetry line only where the merged patches are developable");
+    // ImGui::SameLine();
+    // ImGui::Checkbox("Show Plane", &ShowSymmPlane);
+    // (in the Render window)
+  }
+  // ImGui::SameLine();
+  // ImGui::Checkbox("SVG", &EtractSVG);
+  // (the SVG is exported with the Save SVG button, -svg in batch)
+
+  ImGui::Separator();
+  ImGui::TextColored(GUISectionColor, "DECOMPOSITION");
+  ImGui::SetNextItemWidth(100);
+  ImGui::InputInt("Samples", &PathSampl.NumSamples);
+  ImGui::SetNextItemWidth(100);
+  if (ImGui::InputInt("Dyn Smooth Steps", &DynSmoothSteps))
+    DynSmoothSteps = std::max(0, DynSmoothSteps);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("smoothing steps around each added path (0 = off)");
+  PDeco.dynamics_smooth_steps = DynSmoothSteps;
+  ImGui::Checkbox("Relax Paths", &RelaxPaths);
+  PDeco.relax_paths = RelaxPaths;
+  ImGui::SameLine();
+  ImGui::Checkbox("Split When Remove", &PDeco.split_removal);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("in the final removal try also to split the paths");
+  // last step of the decomposition (always done in batch): smoothing of the
+  // mesh with the paths as features; the button applies it again by hand
+  ImGui::SetNextItemWidth(100);
+  if (ImGui::InputInt("Final Smooth Steps", &smooth_steps))
+    smooth_steps = std::max(0, smooth_steps);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("smoothing of the mesh at the end of the decomposition, paths as features (0 = off)");
+  ImGui::SameLine();
+  if (ImGui::Button("Smooth"))
+    SmoothPaths();
+  ImGui::SameLine();
+  ImGui::Checkbox("Reproject##smooth", &SmoothReproject);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("keep the smoothed mesh on the surface before the smoothing");
+  // final remove always done
+  Do_remove = true;
+
+  ImGui::Separator();
+  ImGui::TextColored(GUISectionColor, "FINAL RULED SURFACE");
+  ImGui::SetNextItemWidth(100);
+  ImGui::InputInt("Optimization Steps", &IteOpt);
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("max iterations of solve + smoothing of the final surface");
+  float IteConvf = (float)IteConvergenceThr;
+  ImGui::SetNextItemWidth(100);
+  ImGui::InputFloat("Convergence", &IteConvf, 0, 0, "%.4f");
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("stop when the solution moves less than this (x bbox diagonal, 0 = all steps)");
+  IteConvergenceThr = (ScalarType)IteConvf;
+  if ((PatchM.NumPatches() != 0) && ImGui::Button("Update Ruling")) {
+    IterativeReupdateDevelopFromScratch(IteOpt, IteFixAllBorder,
+                                        IteFixAllCorner, IteFixBorderCorner);
+    RemeshWithRuling();
+    ParametrizeSolved();
+  }
+
+  // the two smoothing factors of the final surface, always visible
+  {
+    float smoothBord = DevCond.final_smooth_BorderSmooth;
+    ImGui::SetNextItemWidth(60);
+    ImGui::InputFloat("Line Smoothing", &smoothBord);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("smoothness of the patch borders");
+    DevCond.final_smooth_BorderSmooth = (ScalarType)smoothBord;
+    ImGui::SameLine();
+    float smoothBend = DevCond.final_smooth_BendingWeight;
+    ImGui::SetNextItemWidth(60);
+    ImGui::InputFloat("Bend Smoothing", &smoothBend);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("smoothness of the bending across the rulings");
+    DevCond.final_smooth_BendingWeight = (ScalarType)smoothBend;
+  }
+
+  if (ImGui::TreeNode("Advanced##final")) {
+    ImGui::TextDisabled("Smooth Line");
+    // float smoothBord = DevCond.final_smooth_BorderSmooth;
+    // ImGui::SetNextItemWidth(50);
+    // ImGui::InputFloat("Smooth Border", &smoothBord);
+    // DevCond.final_smooth_BorderSmooth = (ScalarType)smoothBord;
+    // ImGui::SameLine();
+    // (Smooth Border out of Advanced)
+    ImGui::Checkbox("Bilaplacian", &DevCond.final_bilaplacian);
+
+    ImGui::TextDisabled("Smooth Bending");
+    // float smoothBend = DevCond.final_smooth_BendingWeight;
+    // ImGui::SetNextItemWidth(50);
+    // ImGui::InputFloat("Smooth Bend", &smoothBend);
+    // DevCond.final_smooth_BendingWeight = (ScalarType)smoothBend;
+    // ImGui::SameLine();
+    // (Smooth Bend out of Advanced)
+    ImGui::Checkbox("Adaptive Bend", &DevCond.final_AdaptiveBend);
+    ImGui::SameLine();
+    ImGui::Checkbox("Inverse", &DevCond.final_AdaptiveBendInverse);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Smooth Bend x min(AvgAnisotropy/0.4, 1)");
+    ImGui::SameLine();
+    ImGui::Checkbox("Per Ruling",
+                    &DevelopablePatch<ScalarType>::LocalAdaptiveBend());
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("anisotropy where each ruling passes (off: patch average)");
+
+    ImGui::TextDisabled("Anchor");
+    float anchorW = DevCond.final_smoot_AnchorPointsWeight;
+    ImGui::SetNextItemWidth(50);
+    ImGui::InputFloat("Anchor Weight", &anchorW);
+    DevCond.final_smoot_AnchorPointsWeight = (ScalarType)anchorW;
+    ImGui::SameLine();
+    ImGui::Checkbox("Reproject", &DevCond.final_reproject);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("merge the seam vertices and smooth the borders after the solve");
+
+    ImGui::TextDisabled("Ruling");
+    float finalRule = final_ruling_constant;
+    ImGui::SetNextItemWidth(100);
+    ImGui::InputFloat("Final Ruling Dens Ratio", &finalRule);
+    finalRule = std::max(finalRule, 0.2f);
+    finalRule = std::min(finalRule, 1.f);
+    final_ruling_constant = (ScalarType)finalRule;
+    static const char *ruleModeFinal[] = {"Stochastic", "Border"};
+    ImGui::SetNextItemWidth(100);
+    ImGui::Combo("Rule Mode Final", &RulingModeFinal, ruleModeFinal,
+                 IM_ARRAYSIZE(ruleModeFinal));
+    ImGui::SameLine();
+    ImGui::Checkbox("Arc Length",
+                    &BDistanceRulingSampler<ScalarType>::ArcLengthParam());
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Border sampler: parameter = arc length along the border (no distance field)");
+
+    ImGui::TextDisabled("Fixed during the iterations");
+    ImGui::Checkbox("Fix All B", &IteFixAllBorder);
+    ImGui::SameLine();
+    ImGui::Checkbox("Fix All C", &IteFixAllCorner);
+    ImGui::SameLine();
+    ImGui::Checkbox("Fix All BC", &IteFixBorderCorner);
+
+    ImGui::TextDisabled("Single steps");
+    if (ImGui::Button("Remesh"))
+      RemeshWithRuling();
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("retriangulate the solved surface along the rulings");
+    ImGui::SameLine();
+    if (ImGui::Button("Parametrise"))
+      ParametrizeSolved();
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("flatten the patches (UV, needed for the SVG)");
+    ImGui::TreePop();
+  }
+
+  // previous layout of the DECOMPOSITION / FINAL OPTIMIZATION / ITERATIVE
+  // OPTIMIZATION sections
+  // ImGui::TextColored(GUISectionColor, "DECOMPOSITION");
+  // ImGui::SetNextItemWidth(100);
+  // ImGui::InputInt("Samples", &PathSampl.NumSamples);
+  // ImGui::Checkbox("Relax Paths", &RelaxPaths);
+  // PDeco.relax_paths = RelaxPaths;
+  // ImGui::SameLine();
+  // ImGui::SetNextItemWidth(80);
+  // if (ImGui::InputInt("Dyn Smooth Steps", &DynSmoothSteps))
+  // DynSmoothSteps = std::max(0, DynSmoothSteps);
+  // PDeco.dynamics_smooth_steps = DynSmoothSteps;
+  // // ImGui::Checkbox("Final Remove", &Do_remove);
+  // // ImGui::SameLine();
+  // // ImGui::Checkbox("Final Split", &PDeco.split_removal);
+  // // (final remove always done, final split disabled: -finalsplit to enable)
+  // Do_remove = true;
+
+  // ImGui::Separator();
+  // ImGui::TextColored(GUISectionColor, "FINAL OPTIMIZATION");
+  // float smoothBord = DevCond.final_smooth_BorderSmooth;
+  // ImGui::SetNextItemWidth(50);
+  // ImGui::InputFloat("F Smooth Bord", &smoothBord);
+  // DevCond.final_smooth_BorderSmooth = (ScalarType)smoothBord;
+  // ImGui::SameLine();
+  // float smoothBend = DevCond.final_smooth_BendingWeight;
+  // ImGui::SetNextItemWidth(50);
+  // ImGui::InputFloat("F Smooth Bend", &smoothBend);
+  // DevCond.final_smooth_BendingWeight = (ScalarType)smoothBend;
+  // ImGui::SameLine();
+  // ImGui::Checkbox("F Adaptive Bend", &DevCond.final_AdaptiveBend);
+  // ImGui::SameLine();
+  // ImGui::Checkbox("F Inverse", &DevCond.final_AdaptiveBendInverse);
+  // if (ImGui::IsItemHovered())
+  // ImGui::SetTooltip("inverted adaptive factor: stronger on the anisotropic patches");
+
+  // float anchorW = DevCond.final_smoot_AnchorPointsWeight;
+  // ImGui::SetNextItemWidth(50);
+  // ImGui::InputFloat("F Anchor Weight", &anchorW);
+  // DevCond.final_smoot_AnchorPointsWeight = (ScalarType)anchorW;
+  // ImGui::SameLine();
+  // ImGui::Checkbox("F Bilaplacian", &DevCond.final_bilaplacian);
+  // ImGui::SameLine();
+  // ImGui::Checkbox("F Reproject", &DevCond.final_reproject);
+
+  // float finalRule = final_ruling_constant;
+  // ImGui::SetNextItemWidth(100);
+  // ImGui::InputFloat("Final Ruling Dens Ratio", &finalRule);
+  // finalRule = std::max(finalRule, 0.2f);
+  // finalRule = std::min(finalRule, 1.f);
+  // final_ruling_constant = (ScalarType)finalRule;
+
+  // static const char *ruleModeFinal[] = {"Stochastic", "Border"};
+  // ImGui::SetNextItemWidth(100);
+  // ImGui::Combo("Rule Mode Final", &RulingModeFinal, ruleModeFinal,
+  // IM_ARRAYSIZE(ruleModeFinal));
+
+  // ImGui::SetNextItemWidth(100);
+  // ImGui::InputInt("Smooth Steps", &smooth_steps);
+  // ImGui::SameLine();
+  // if (ImGui::Button("Smooth"))
+  // SmoothPaths();
+
+  // // if (PatchM.NumPatches() != 0) {
+  // //   if (ImGui::Button("Update Develop")) {
+  // //     ReupdateDevelopFromScratch();
+  // //     RemeshWithRuling();
+  // //   }
+  // // }
+  // // (only the iterative one, see Final Ruled Surface)
+
+  // ImGui::TextColored(GUISectionColor, "ITERATIVE OPTIMIZATION");
+  // ImGui::SetNextItemWidth(80);
+  // ImGui::InputInt("Iteration", &IteOpt);
+  // ImGui::SameLine();
+  // ImGui::Checkbox("Fix All B", &IteFixAllBorder);
+  // ImGui::SameLine();
+  // ImGui::Checkbox("Fix All C", &IteFixAllCorner);
+  // ImGui::SameLine();
+  // ImGui::Checkbox("Fix All BC", &IteFixBorderCorner);
+  // // if (ImGui::Button("Update Develop Iterative")) {
+  // if ((PatchM.NumPatches() != 0) && ImGui::Button("Final Ruled Surface")) {
+  // IterativeReupdateDevelopFromScratch(IteOpt, IteFixAllBorder,
+  // IteFixAllCorner, IteFixBorderCorner);
+  // RemeshWithRuling();
+  // ParametrizeSolved();
+  // }
+  // ImGui::SameLine();
+  // if (ImGui::Button("Remesh")) {
+  // RemeshWithRuling();
+  // }
+  // ImGui::SameLine();
+  // if (ImGui::Button("Parametrise")) {
+  // ParametrizeSolved();
+  // }
+
+  // the old Export window
+  ImGui::Separator();
+  ImGui::TextColored(GUISectionColor, "EXPORT");
+  if (ImGui::Button("Save All Data")) {
+    UpdateCurrentDateTimeCompact();
+    CreateOutputFolder();
+    SaveSetup();
+    SaveAll();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Save SVG")) {
+    SaveSVG();
+  }
+
+  // (Step by step removed from the Tools window)
+  // // the commands of the old PROCESS PIPELINE, closed by default
+  // ImGui::Separator();
+  // if (ImGui::CollapsingHeader("Step by step")) {
+  // // the field (the Field window has been removed)
+  // if (ImGui::Button("Init Field")) {
+  // InitFieldByCurvature();
+  // SmoothGlobal();
+  // }
+  // if (has_cross_field) {
+  // ImGui::SameLine();
+  // if (ImGui::Button("Refine Where needed"))
+  // RefineStep();
+  // ImGui::SameLine();
+  // if (ImGui::Button("Init Graph")) {
+  // InitGraph();
+  // has_graph = true;
+  // showCross = false;
+  // }
+  // }
+  // if (has_cross_field && has_graph) {
+  // ImGui::SameLine();
+  // if (ImGui::Button("Init Tracing")) {
+  // InitTracing();
+  // InitPatches();
+  // has_init_patches = true;
+  // }
+  // }
+  // if (has_cross_field && has_graph && has_init_patches) {
+  // bool path_changed = false;
+  // if (ImGui::Button("Add Next")) {
+  // bool solved = false;
+  // bool added = false;
+  // PDeco.AddNextCandidate(solved, added);
+  // path_changed = true;
+  // }
+  // ImGui::SameLine();
+  // if (ImGui::Button("Remove")) {
+  // PDeco.RemoveNextIfPossible();
+  // path_changed = true;
+  // }
+  // ImGui::SameLine();
+  // if (ImGui::Button("Resample")) {
+  // PDeco.InitSampling(true);
+  // PDeco.RetraceCandidates();
+  // }
+  // ImGui::SameLine();
+  // if (ImGui::Button("Decompose")) {
+  // PDeco.Decompose(Do_remove);
+  // UpdateColorsAfterPathChange();
+  // }
+  // if (path_changed) {
+  // UpdateColorsAfterPathChange();
+  // Geo::getFFAdjacency(DevCond.DData.RefinedFaces, NextFRefinedSolved,
+  // NextERefinedSolved);
+  // Geo::ComputeNormals(DevCond.DData.RefinedSolvedPos3D,
+  // DevCond.DData.RefinedFaces,
+  // FaceNormalsRefinedSolved, VertNormalsRefinedSolved);
+  // Geo::ComputeNormals(DevCond.DData.RefinedTargetPos3D,
+  // DevCond.DData.RefinedFaces,
+  // FaceNormalsRefinedTarget, VertNormalsRefinedTarget);
+  // }
+  // }
+  // }
+
+  ImGui::End();
+}
+
 bool do_batch = false;
 
 int main(int argc, char *argv[]) {
@@ -3901,8 +5050,32 @@ int main(int argc, char *argv[]) {
   }
 
   PathMesh = std::string(argv[1]);
+
+  // // final smoothing weights x4 w.r.t. the DevelopabilityCondition defaults
+  // // (border 2, bending 4, anchor 0.5): smoother patch boundaries, measured on
+  // // the final developable mesh (-smoothfact still scales these values)
+  // DevCond.final_smooth_BorderSmooth = 8;
+  // DevCond.final_smooth_BendingWeight = 16;
+  // DevCond.final_smoot_AnchorPointsWeight = 0.125;
+  // back to the DevelopabilityCondition defaults, use -smoothfact 4 (or the
+  // GUI values) for the stronger smoothing
+
+  // more samples by default
+  PathSampl.NumSamples = 6000;
+
+  // final split of the paths: disabled by default (-finalsplit to enable)
+  // PDeco.split_removal = true;
+  PDeco.split_removal = false; // final split disabled (-finalsplit to enable)
+  // condition updates of several patches in parallel (same results)
+  PDeco.update_threads =
+      std::max(1, (int)std::thread::hardware_concurrency());
+  // no detailed statistics of the path relaxation (rounds, spacing, timings,
+  // reasons of the not moved paths): set to true to see them again
+  PDeco.RelaxParam.print_info = false;
   LoadMesh(PathMesh);
-  DesambiguateSamePosVertices<ScalarType>(VertPos,Connectivity,MeshBox.Diag()*0.00001);
+  // DesambiguateSamePosVertices<ScalarType>(VertPos,Connectivity,MeshBox.Diag()*0.00001);
+  // qualified: unqualified call with explicit template args relies on C++20 ADL
+  Geo::DesambiguateSamePosVertices<ScalarType>(VertPos,Connectivity,MeshBox.Diag()*0.00001);
   OriginalVertPos = VertPos;
   OriginalConnectivity = Connectivity;
   ProjectName = RemoveExtension(PathMesh);
@@ -3982,6 +5155,101 @@ int main(int argc, char *argv[]) {
           continue;
         }
       }
+      // experiments on the bending smoothness:
+      // -optbend W: Smooth Bend weight of the optimization
+      // -optadapt N / -finadapt N: adaptive bend 0 off, 1 original, 2 inverted
+      if ((std::string(argv[i]) == std::string("-optbend")) && (i + 1 < argc))
+        OptBendCLI = std::stof(argv[i + 1]);
+      if ((std::string(argv[i]) == std::string("-optadapt")) && (i + 1 < argc))
+        OptAdaptCLI = std::stoi(argv[i + 1]);
+      if ((std::string(argv[i]) == std::string("-finadapt")) && (i + 1 < argc))
+        FinAdaptCLI = std::stoi(argv[i + 1]);
+      // -iters N / -iteconv T: final iterations and convergence threshold
+      if ((std::string(argv[i]) == std::string("-iters")) && (i + 1 < argc))
+        IteOpt = std::stoi(argv[i + 1]);
+      if ((std::string(argv[i]) == std::string("-iteconv")) && (i + 1 < argc))
+        IteConvergenceThr = std::stod(argv[i + 1]);
+      // -bordmono: Border ruling sampler with monotone border parameters
+      if (std::string(argv[i]) == std::string("-bordmono"))
+        BDistanceRulingSampler<ScalarType>::MonotoneParam() = true;
+      // -bordarc: Border ruling sampler with the arc length parameter only
+      if (std::string(argv[i]) == std::string("-bordarc"))
+        BDistanceRulingSampler<ScalarType>::ArcLengthParam() = true;
+      // -threads N: threads of the condition updates (1: serial)
+      if ((std::string(argv[i]) == std::string("-threads")) && (i + 1 < argc))
+        PDeco.update_threads = std::max(1, std::stoi(argv[i + 1]));
+      // -adaptpatch: adaptive bending from the patch average anisotropy (old)
+      if (std::string(argv[i]) == std::string("-adaptpatch"))
+        DevelopablePatch<ScalarType>::LocalAdaptiveBend() = false;
+      // -smoothnoproj: final smoothing of the decomposition without
+      // reprojection on the surface (old behavior)
+      if (std::string(argv[i]) == std::string("-smoothnoproj"))
+        SmoothReproject = false;
+      // -symnocheck: old symmetry line removal (no developability check)
+      if (std::string(argv[i]) == std::string("-symnocheck"))
+        SymmetryCheckDev = false;
+      // -ruleopt N: ruling mode of the optimization (0 stochastic, 1 border)
+      if (std::string(argv[i]) == std::string("-ruleopt")) {
+        if ((i + 1) >= argc)
+          continue;
+        try {
+          RulingModeOpt = std::stoi(argv[i + 1]);
+          std::cout << "ruling mode optimization: " << RulingModeOpt << std::endl;
+        } catch (const std::exception &e) {
+          std::cerr << "Invalid argument: " << e.what() << std::endl;
+        }
+        continue;
+      }
+      // -relax / -norelax: enable / disable the final path relaxation
+      if (std::string(argv[i]) == std::string("-relax")) {
+        RelaxPaths = true;
+        continue;
+      }
+      if (std::string(argv[i]) == std::string("-norelax")) {
+        RelaxPaths = false;
+        continue;
+      }
+      // -dss N: smoothing steps around each added path
+      if (std::string(argv[i]) == std::string("-dss")) {
+        if ((i + 1) >= argc)
+          continue;
+        try {
+          DynSmoothSteps = std::max(0, std::stoi(argv[i + 1]));
+          std::cout << "dynamic smooth steps: " << DynSmoothSteps << std::endl;
+        } catch (const std::exception &e) {
+          std::cerr << "Invalid argument: " << e.what() << std::endl;
+        }
+        continue;
+      }
+      // -lrings N: local solve rings when removing paths (-1 global)
+      if (std::string(argv[i]) == std::string("-lrings")) {
+        if ((i + 1) >= argc)
+          continue;
+        try {
+          LocalUpdateRings = std::max(-1, std::stoi(argv[i + 1]));
+          // same setup in the GUI
+          LocalSolve = (LocalUpdateRings >= 0);
+          if (LocalSolve)
+            LocalSolveRings = LocalUpdateRings;
+          std::cout << "local solve rings: " << LocalUpdateRings << std::endl;
+        } catch (const std::exception &e) {
+          std::cerr << "Invalid argument: " << e.what() << std::endl;
+        }
+        continue;
+      }
+      // -gauss DEG: enable the Gaussian curvature condition
+      if (std::string(argv[i]) == std::string("-gauss")) {
+        if ((i + 1) >= argc)
+          continue;
+        try {
+          MaxGaussCurv = std::stof(argv[i + 1]);
+          gauss_cond = true;
+          std::cout << "max gauss curvature: " << MaxGaussCurv << std::endl;
+        } catch (const std::exception &e) {
+          std::cerr << "Invalid argument: " << e.what() << std::endl;
+        }
+        continue;
+      }
       if (std::string(argv[i]) == std::string("-smoothfact")) {
         if ((i + 1) >= argc)
           continue;
@@ -4010,6 +5278,10 @@ int main(int argc, char *argv[]) {
       if (std::string(argv[i]) == std::string("-finalsplit")) {
         PDeco.split_removal = true;
         // continue;
+      }
+      if (std::string(argv[i]) == std::string("-nofinalsplit")) {
+        PDeco.split_removal = false;
+        continue;
       }
 
       if (std::string(argv[i]) == std::string("-svg")) {
@@ -4043,9 +5315,22 @@ int main(int argc, char *argv[]) {
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
     // ImGui::SetNextWindowPos(ImVec2(20, 20));
+#ifdef DEMO_MODE
     SetDecomposeBar();
+#else
+    // SetDecomposeBar();
+    // initial positions (only the first time, then imgui.ini keeps them)
+    ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
+    SetConditionsBar();
+    ImGui::SetNextWindowPos(ImVec2(10, 330), ImGuiCond_FirstUseEver);
+    SetToolsBar();
+#endif
     int windowWidth, windowHeight;
     glfwGetWindowSize(window, &windowWidth, &windowHeight);
+#ifndef DEMO_MODE
+    ImGui::SetNextWindowPos(ImVec2((float)windowWidth - 310, 10),
+                            ImGuiCond_FirstUseEver);
+#endif
 // ImGui::SetNextWindowPos(ImVec2(windowWidth-200, 20));
 #ifndef DEMO_MODE
     SetRenderBar();
@@ -4056,9 +5341,9 @@ int main(int argc, char *argv[]) {
     // ImGui::SetNextWindowPos(ImVec2(windowWidth-400, windowHeight-200));
 
 #ifndef DEMO_MODE
-    SetExportBar();
+    // SetExportBar();  (now in the Tools window)
 
-    SetFieldBar();
+    // SetFieldBar();   (removed, "Init Field" in Tools / Step by step)
 #endif
 
     ImGui::Render();

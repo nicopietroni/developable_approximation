@@ -105,8 +105,17 @@ static void ExtractShell(const std::vector<Geo::Point3<ScalarType> > &VertDense,
     FacesRemove=FacesDense;
     std::vector<std::pair<int,int> > Features;
     std::vector<int > Fixed;
-    Geo::SmoothLaplacian(VertRemove,FacesRemove,smooth_step,Fixed,Features,false);
-    Geo::SmoothLaplacian(VertRemove,FacesRemove,smooth_step,Fixed,Features,true);
+    // Geo::SmoothLaplacian(VertRemove,FacesRemove,smooth_step,Fixed,Features,false);
+    // Geo::SmoothLaplacian(VertRemove,FacesRemove,smooth_step,Fixed,Features,true);
+    // new library: positional arguments replaced by SmoothParam
+    Geo::SmoothParam<ScalarType> SParam;
+    SParam.NumIte = smooth_step;
+    SParam.FixedVert = Fixed;
+    SParam.Features = Features;
+    SParam.line_border = false;
+    Geo::SmoothLaplacian(VertRemove,FacesRemove,SParam);
+    SParam.line_border = true;
+    Geo::SmoothLaplacian(VertRemove,FacesRemove,SParam);
     MakeSolid(VertRemove,FacesRemove,BBMesh.Diag()*0.06,ExtrudeBothSides);
 }
     

@@ -1,3 +1,0 @@
-/home/hassan/Projects/ISTA/DevelopableApprox/developable_approximation/developable_statistics/build/CMakeFiles/developable_statistics.dir
-/home/hassan/Projects/ISTA/DevelopableApprox/developable_approximation/developable_statistics/build/CMakeFiles/edit_cache.dir
-/home/hassan/Projects/ISTA/DevelopableApprox/developable_approximation/developable_statistics/build/CMakeFiles/rebuild_cache.dir

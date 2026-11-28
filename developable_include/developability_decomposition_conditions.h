@@ -21,7 +21,9 @@
 template <class ScalarType>
 struct DevelopCondidionData
 {
-    std::vector<bool> PerPatchHasParam;
+    // std::vector<bool> PerPatchHasParam;
+    // (char: the patches are updated in parallel, a vector<bool> packs bits)
+    std::vector<char> PerPatchHasParam;
 
     typedef typename DevelopablePatch<ScalarType>::BendingConstr BendingConstrType;
 
@@ -40,6 +42,15 @@ struct DevelopCondidionData
     std::vector<Geo::Point3<ScalarType>> RefinedSolvedPos3D;
     std::vector<std::vector<int>> RefinedFaces;
 
+    // refined target position -> last solved position, used by the local
+    // update to keep the solution outside the region
+    std::map<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>> RefinedTargetToSolved;
+
+    // false when the last global update made some patch of its region (other
+    // than the last updated ones) exceed the max error, see
+    // IsCorrectAfterGlobalData
+    bool OthersOk = true;
+
     void Clear()
     {
        PerPatchHasParam.clear();
@@ -55,6 +66,8 @@ struct DevelopCondidionData
        RefinedTargetPos3D.clear();
        RefinedSolvedPos3D.clear();
        RefinedFaces.clear();
+       RefinedTargetToSolved.clear();
+       OthersOk = true;
     }
 };
 
@@ -78,6 +91,26 @@ public:
 
     ScalarType MaxErr;
     ScalarType RefDevStep;
+    // ARAP of each patch stops when converged (see UVParam::Arap),
+    // 0 = always the max number of iterations (old behaviour)
+    ScalarType ArapConvergenceThr = 0;
+    // global data update after a change of the patches (the last updated ones
+    // of PatchManaging): -1 the whole mesh, otherwise only the changed patches
+    // plus GlobalRings rings of neighbours; the global conditions are checked
+    // on the same region. The final optimization (final_smooth) is global.
+    int GlobalRings = -1;
+    // final optimization: the patches that cannot be parametrized are kept
+    // without rulings instead of failing the whole solve (the iterative final
+    // turns it off after the first step: there a failure means that the
+    // smoothing broke the patch, and the previous step is kept)
+    bool keep_unparam_patches = true;
+    // final optimization: corners attracted to their target position and
+    // border smoothing not crossing the corners (no hooks near the corners)
+    // ScalarType final_corner_proximity = 1;
+    // (1 was too weak against the developability: the corners still moved and
+    // the border made a kink next to them; tested on Yas 100 and 10000 same)
+    ScalarType final_corner_proximity = 1000;
+    bool final_border_stop_at_corners = true;
 
     // ScalarType Percentile;
     bool final_smooth;
@@ -86,12 +119,14 @@ public:
 
     bool opt_bilaplacian;
     bool opt_AdaptiveBend;
+    bool opt_AdaptiveBendInverse = false;
     ScalarType opt_smooth_BorderSmooth;
     ScalarType opt_smooth_BendingWeight;
     ScalarType opt_smoot_AnchorPointsWeight;
 
     bool final_bilaplacian;
     bool final_AdaptiveBend;
+    bool final_AdaptiveBendInverse = false;
     ScalarType final_smooth_BorderSmooth;
     ScalarType final_smooth_BendingWeight;
     ScalarType final_smoot_AnchorPointsWeight;
@@ -120,6 +155,14 @@ public:
         FacesOld = Faces;
     }
 
+    // new library: the decomposer calls SaveStatus/RestoreStatus only if
+    // at least one condition asks for it, otherwise it re-updates the patches.
+    // The developable data must be saved and restored, not re-updated.
+    virtual bool NeedSaveStatus() const override
+    {
+        return true;
+    }
+
     virtual void RestoreStatus() override
     {
         DData = DDataOld;
@@ -135,7 +178,8 @@ public:
         assert(DData.PerPatchHasParam.size() == DData.PerPatchRefinedFaces.size());
         assert(DData.PerPatchHasParam.size() == DData.PerPatchDevelopabilityEdges.size());
 
-        std::vector<bool> New_PerPatchHasParam;
+        // std::vector<bool> New_PerPatchHasParam;
+        std::vector<char> New_PerPatchHasParam;
         std::vector<std::vector<Geo::Point3<ScalarType>>> New_PerPatchRefinedPos3D;
         std::vector<std::vector<Geo::Point2<ScalarType>>> New_PerPatchRefinedUVs;
         std::vector<std::vector<std::vector<int>>> New_PerPatchRefinedFaces;
@@ -191,6 +235,27 @@ public:
                 int IndexVOrig = PatchM.PData.SubPatchVertToOriginal[i][j];
                 PatchM.PData.SubPatchVertPos[i][j] = NewVertPos[IndexVOrig];
             }
+        }
+    }
+
+    // the update of a patch writes only its own data (allocated before)
+    bool ParallelUpdate() const override { return true; }
+
+    void PrepareParallelUpdate(const Geo::PatchManaging<ScalarType> &PatchM,
+                               const std::vector<int> &Patches) override
+    {
+        (void)PatchM;
+        int MaxIdx = -1;
+        for (size_t i = 0; i < Patches.size(); i++)
+            MaxIdx = std::max(MaxIdx, Patches[i]);
+        if (MaxIdx >= (int)DData.PerPatchHasParam.size())
+        {
+            DData.PerPatchRefinedPos3D.resize(MaxIdx + 1);
+            DData.PerPatchRefinedUVs.resize(MaxIdx + 1);
+            DData.PerPatchRefinedFaces.resize(MaxIdx + 1);
+            DData.PerPatchDevelopabilityEdges.resize(MaxIdx + 1);
+            DData.PerPatchHasParam.resize(MaxIdx + 1, false);
+            DData.PerPatchBendingConstr.resize(MaxIdx + 1);
         }
     }
 
@@ -269,9 +334,13 @@ public:
         // parametrize the subpatch
         std::vector<Geo::Point2<ScalarType>> UVPatch;
         if (ParamType == Geo::UVUtils<ScalarType>::UVArap)
+            // DData.PerPatchHasParam[IndexPatch] = Geo::UVParam<ScalarType>::Arap(PatchM.PData.SubPatchVertPos[IndexPatch],
+            //                                                                     PatchM.PData.SubPatchFaces[IndexPatch],
+            //                                                                     UVPatch);
             DData.PerPatchHasParam[IndexPatch] = Geo::UVParam<ScalarType>::Arap(PatchM.PData.SubPatchVertPos[IndexPatch],
                                                                                 PatchM.PData.SubPatchFaces[IndexPatch],
-                                                                                UVPatch);
+                                                                                UVPatch, true, 100,
+                                                                                ArapConvergenceThr);
         else
             DData.PerPatchHasParam[IndexPatch] = Geo::UVParam<ScalarType>::LeastSquaresConformal(PatchM.PData.SubPatchVertPos[IndexPatch],
                                                                                                  PatchM.PData.SubPatchFaces[IndexPatch],
@@ -484,8 +553,105 @@ public:
 
     //    }
 
+    // refined vertices of the region that are also vertices of patches outside
+    // the region: constrained to their last solved position
+    void GetRegionInterfaceConstraints(const Geo::PatchManaging<ScalarType> &PatchM,
+                                       const std::vector<bool> &InRegion,
+                                       const std::vector<Geo::Point3<ScalarType>> &RegionTarget,
+                                       std::vector<int> &BoundIdx,
+                                       std::vector<Geo::Point3<ScalarType>> &BoundPos)
+    {
+        BoundIdx.clear();
+        BoundPos.clear();
+        // original vertices used by patches outside the region
+        std::vector<bool> OutsideV(PatchM.VertPos.size(), false);
+        for (size_t i = 0; i < PatchM.NumPatches(); i++)
+        {
+            if (PatchM.isEmpty(i) || InRegion[i])
+                continue;
+            for (size_t j = 0; j < PatchM.PData.SubPatchVertToOriginal[i].size(); j++)
+                OutsideV[PatchM.PData.SubPatchVertToOriginal[i][j]] = true;
+        }
+        // their positions in the region patches (the ones of the refined mesh)
+        std::set<Geo::Point3<ScalarType>> InterfacePos;
+        for (size_t i = 0; i < PatchM.NumPatches(); i++)
+        {
+            if (PatchM.isEmpty(i) || (!InRegion[i]))
+                continue;
+            for (size_t j = 0; j < PatchM.PData.SubPatchVertToOriginal[i].size(); j++)
+                if (OutsideV[PatchM.PData.SubPatchVertToOriginal[i][j]])
+                    InterfacePos.insert(PatchM.PData.SubPatchVertPos[i][j]);
+        }
+
+        for (size_t i = 0; i < RegionTarget.size(); i++)
+        {
+            if (InterfacePos.count(RegionTarget[i]) == 0)
+                continue;
+            if (DData.RefinedTargetToSolved.count(RegionTarget[i]) == 0)
+                continue;
+            BoundIdx.push_back(i);
+            BoundPos.push_back(DData.RefinedTargetToSolved[RegionTarget[i]]);
+        }
+    }
+
+    // bool UpdateGlobalData(const Geo::PatchManaging<ScalarType> &PatchM) override
+    // {
+    // the body of the old UpdateGlobalData is now UpdateGlobalDataOnPatches:
+    // with RegionPatches==nullptr it is exactly the old global update,
+    // otherwise only the refined mesh of the region is solved (on local copies
+    // of the refined data), the vertices shared with the rest of the mesh are
+    // constrained to their last solved position, the rest keeps the old solution
     bool UpdateGlobalData(const Geo::PatchManaging<ScalarType> &PatchM) override
     {
+        // return UpdateGlobalDataOnPatches(PatchM, nullptr);
+        std::vector<int> Changed = PatchM.GetLastUpdatedPatches();
+        // global update: required by the setup, final optimization, nothing
+        // changed or no previous solution to keep
+        if ((GlobalRings < 0) || final_smooth || (Changed.size() == 0) ||
+            (DData.RefinedTargetToSolved.size() == 0))
+            return UpdateGlobalDataOnPatches(PatchM, nullptr);
+
+        // the changed patches plus GlobalRings rings of neighbours
+        std::vector<int> RegionPatches;
+        PatchM.GetNeighbourPatches(Changed, RegionPatches);
+        for (int r = 1; r < GlobalRings; r++)
+        {
+            std::vector<int> Grown = RegionPatches;
+            PatchM.GetNeighbourPatches(RegionPatches, Grown);
+            RegionPatches = Grown;
+        }
+        if (GlobalRings == 0)
+        {
+            RegionPatches.clear();
+            for (size_t i = 0; i < Changed.size(); i++)
+                if (!PatchM.isEmpty(Changed[i]))
+                    RegionPatches.push_back(Changed[i]);
+        }
+        return UpdateGlobalDataOnPatches(PatchM, &RegionPatches);
+    }
+
+    bool UpdateGlobalDataOnPatches(const Geo::PatchManaging<ScalarType> &PatchM,
+                                   const std::vector<int> *RegionPatches)
+    {
+        const bool local = (RegionPatches != nullptr);
+        std::vector<bool> InRegion;
+        if (local)
+        {
+            InRegion.resize(PatchM.NumPatches(), false);
+            for (size_t i = 0; i < RegionPatches->size(); i++)
+                InRegion[(*RegionPatches)[i]] = true;
+        }
+        // in local mode work on copies, the global refined data are kept
+        std::vector<Geo::Point3<ScalarType>> LocTarget, LocSolved;
+        std::vector<std::vector<int>> LocFaces;
+        std::vector<std::pair<int, int>> LocDevEdges;
+        std::vector<BendingConstrType> LocBending;
+        std::vector<Geo::Point3<ScalarType>> &RefTarget = local ? LocTarget : DData.RefinedTargetPos3D;
+        std::vector<Geo::Point3<ScalarType>> &RefSolved = local ? LocSolved : DData.RefinedSolvedPos3D;
+        std::vector<std::vector<int>> &RefFaces = local ? LocFaces : DData.RefinedFaces;
+        std::vector<std::pair<int, int>> &SolvDevEdges = local ? LocDevEdges : DData.SolvedDevelopabilityEdges;
+        std::vector<BendingConstrType> &SolvBending = local ? LocBending : DData.SolvedBendingConstr;
+
         // UpdateAllPatches(PatchM);
 
         if (writeDebug)
@@ -511,9 +677,9 @@ public:
         //      SolvedToOriginal.push_back(IndexV);
         //  }
 
-        DData.RefinedTargetPos3D.clear();
-        DData.RefinedSolvedPos3D.clear();
-        DData.RefinedFaces.clear();
+        RefTarget.clear();
+        RefSolved.clear();
+        RefFaces.clear();
 
         bool HasParam = true;
 
@@ -528,6 +694,25 @@ public:
             // std::cout<<"Has Param  "<<PerPatchHasParam[i]<<" Empty "<<PatchM.isEmpty(i)<<std::endl;
             if (PatchM.isEmpty(i))
                 continue;
+            if (local && (!InRegion[i]))
+                continue;
+
+            // final optimization: a patch that cannot be parametrized (e.g. a
+            // tiny patch with degenerate triangles) made the whole solve fail,
+            // so no ruled surface at all; it is kept as it is, without
+            // rulings and developability constraints, and the rest is solved
+            if (final_smooth && keep_unparam_patches && (!DData.PerPatchHasParam[i]))
+            {
+                std::cout << "WARNING: patch " << i << " (" << PatchM.PData.SubPatchFaces[i].size()
+                          << " faces) cannot be parametrized, kept without rulings" << std::endl;
+                DData.PerPatchRefinedPos3D[i] = PatchM.PData.SubPatchVertPos[i];
+                DData.PerPatchRefinedFaces[i] = PatchM.PData.SubPatchFaces[i];
+                DData.PerPatchRefinedUVs[i] = std::vector<Geo::Point2<ScalarType>>(
+                    PatchM.PData.SubPatchVertPos[i].size(), Geo::Point2<ScalarType>(0, 0));
+                DData.PerPatchDevelopabilityEdges[i].clear();
+                DData.PerPatchBendingConstr[i].clear();
+                DData.PerPatchHasParam[i] = true;
+            }
 
             HasParam &= DData.PerPatchHasParam[i];
             if (DData.PerPatchHasParam[i])
@@ -535,13 +720,13 @@ public:
             else
                 NotParam++;
 
-            AppendMesh(DData.RefinedTargetPos3D,
-                       DData.RefinedFaces,
+            AppendMesh(RefTarget,
+                       RefFaces,
                        DData.PerPatchRefinedPos3D[i],
                        DData.PerPatchRefinedFaces[i]);
         }
 
-        DData.RefinedSolvedPos3D = DData.RefinedTargetPos3D;
+        RefSolved = RefTarget;
 
         // then check if can solve
         if (writeDebug)
@@ -560,6 +745,11 @@ public:
             }
         }
 
+        // distances before this update, to find the patches that this update
+        // made exceed the max error (see OthersOk)
+        std::vector<ScalarType> OldFaceDistances = DData.SolvedFaceDistances;
+        DData.OthersOk = true;
+
         DData.SolvedVertDistances.clear();
         DData.SolvedFaceDistances.clear();
         DData.SolvedVertDistances.resize(SolvedPos3D.size(), MaxErr);
@@ -574,9 +764,9 @@ public:
         if (make_border_consistent)
         {
             // std::cout<<"MAKE CONSISTENT"<<std::endl;
-            // WriteOBJ("test.obj",DData.RefinedTargetPos3D,DData.RefinedFaces);
-            DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(DData.RefinedTargetPos3D, DData.RefinedFaces);
-            DData.RefinedSolvedPos3D = DData.RefinedTargetPos3D;
+            // WriteOBJ("test.obj",RefTarget,RefFaces);
+            DevelopablePatch<ScalarType>::MakeConsistentAlongEdges(RefTarget, RefFaces);
+            RefSolved = RefTarget;
             // std::cout<<"MODE WITH CONSISTENT"<<std::endl;
         }
 
@@ -584,6 +774,8 @@ public:
         std::set<std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>>> DevelConstrPos;
         for (size_t i = 0; i < PatchM.NumPatches(); i++)
         {
+            if (local && (!InRegion[i]))
+                continue;
             for (size_t j = 0; j < DData.PerPatchDevelopabilityEdges[i].size(); j++)
             {
                 int VIdx0 = DData.PerPatchDevelopabilityEdges[i][j].first;
@@ -599,40 +791,42 @@ public:
             }
         }
 
-        DData.SolvedDevelopabilityEdges.clear();
+        SolvDevEdges.clear();
 
         if (writeDebug)
             std::cout << "re-adding constraints in global mesh" << std::endl;
 
         // then re-add the edges on the complete mesh
-        for (size_t i = 0; i < DData.RefinedFaces.size(); i++)
+        for (size_t i = 0; i < RefFaces.size(); i++)
         {
-            assert(DData.RefinedFaces[i].size() == 3);
+            assert(RefFaces[i].size() == 3);
             for (size_t j = 0; j < 3; j++)
             {
-                int VIdx0 = DData.RefinedFaces[i][j];
-                int VIdx1 = DData.RefinedFaces[i][(j + 1) % 3];
+                int VIdx0 = RefFaces[i][j];
+                int VIdx1 = RefFaces[i][(j + 1) % 3];
                 assert(VIdx0 >= 0);
                 assert(VIdx1 >= 0);
-                assert(VIdx0 < (int)DData.RefinedTargetPos3D.size());
-                assert(VIdx1 < (int)DData.RefinedTargetPos3D.size());
-                Geo::Point3<ScalarType> Pos0 = DData.RefinedTargetPos3D[VIdx0];
-                Geo::Point3<ScalarType> Pos1 = DData.RefinedTargetPos3D[VIdx1];
+                assert(VIdx0 < (int)RefTarget.size());
+                assert(VIdx1 < (int)RefTarget.size());
+                Geo::Point3<ScalarType> Pos0 = RefTarget[VIdx0];
+                Geo::Point3<ScalarType> Pos1 = RefTarget[VIdx1];
                 std::pair<Geo::Point3<ScalarType>, Geo::Point3<ScalarType>> KeyE(std::min(Pos0, Pos1), std::max(Pos0, Pos1));
                 if (DevelConstrPos.count(KeyE) == 0)
                     continue;
-                DData.SolvedDevelopabilityEdges.push_back(std::pair<int, int>(std::min(VIdx0, VIdx1), std::max(VIdx0, VIdx1)));
+                SolvDevEdges.push_back(std::pair<int, int>(std::min(VIdx0, VIdx1), std::max(VIdx0, VIdx1)));
             }
         }
-        std::sort(DData.SolvedDevelopabilityEdges.begin(), DData.SolvedDevelopabilityEdges.end());
-        auto last = std::unique(DData.SolvedDevelopabilityEdges.begin(), DData.SolvedDevelopabilityEdges.end());
-        DData.SolvedDevelopabilityEdges.erase(last, DData.SolvedDevelopabilityEdges.end());
+        std::sort(SolvDevEdges.begin(), SolvDevEdges.end());
+        auto last = std::unique(SolvDevEdges.begin(), SolvDevEdges.end());
+        SolvDevEdges.erase(last, SolvDevEdges.end());
 
         int CurrV = 0;
-        DData.SolvedBendingConstr.clear();
+        SolvBending.clear();
         for (size_t c = 0; c < DData.PerPatchBendingConstr.size(); c++)
         {
             if (PatchM.isEmpty(c))
+                continue;
+            if (local && (!InRegion[c]))
                 continue;
             for (size_t i = 0; i < DData.PerPatchBendingConstr[c].size(); i++)
             {
@@ -644,7 +838,7 @@ public:
                 NewConstr.E[1].second += CurrV;
                 NewConstr.E[2].first += CurrV;
                 NewConstr.E[2].second += CurrV;
-                DData.SolvedBendingConstr.push_back(NewConstr);
+                SolvBending.push_back(NewConstr);
             }
             CurrV += DData.PerPatchRefinedPos3D[c].size();
         }
@@ -652,14 +846,14 @@ public:
         if (writeDebug)
             std::cout << "solving" << std::endl;
 
-        // WriteOBJ("Init_Refined.obj",DData.RefinedTargetPos3D,DData.RefinedFaces);
+        // WriteOBJ("Init_Refined.obj",RefTarget,RefFaces);
 
         // initialize solver
-        DevelopableApproximation<ScalarType> DevApprox(DData.RefinedTargetPos3D,
-                                                       DData.RefinedSolvedPos3D,
-                                                       DData.RefinedFaces,
-                                                       DData.SolvedDevelopabilityEdges,
-                                                       DData.SolvedBendingConstr);
+        DevelopableApproximation<ScalarType> DevApprox(RefTarget,
+                                                       RefSolved,
+                                                       RefFaces,
+                                                       SolvDevEdges,
+                                                       SolvBending);
 
         // get the ones to be fixed
         std::vector<Geo::Point3<ScalarType>> ToFixPos;
@@ -681,28 +875,34 @@ public:
             // DevApprox.Bilaplacian=bilaplacian;
             DevApprox.BilaplacianBorder = final_bilaplacian;
             DevApprox.AdaptiveBend = final_AdaptiveBend;
+            DevApprox.AdaptiveBendInverse = final_AdaptiveBendInverse;
+            DevApprox.WeightCornerProximity = final_corner_proximity;
+            DevApprox.BorderSmoothStopAtCorners = final_border_stop_at_corners;
             // DevApprox.DevelWeight=1000000;
         }
         else
         {
             DevApprox.BilaplacianBorder = opt_bilaplacian;
             DevApprox.AdaptiveBend = opt_AdaptiveBend;
+            DevApprox.AdaptiveBendInverse = opt_AdaptiveBendInverse;
             DevApprox.WeightBorderSmooth = opt_smooth_BorderSmooth;
             DevApprox.BendingSmoothWeight = opt_smooth_BendingWeight;
             DevApprox.WeightSideAnchor = opt_smoot_AnchorPointsWeight;
         }
         std::vector<int> BoundIdx;
         std::vector<Geo::Point3<ScalarType>> BoundPos;
+        if (local)
+            GetRegionInterfaceConstraints(PatchM, InRegion, RefTarget, BoundIdx, BoundPos);
         DevApprox.Init(ToFixPos, AnchorPos, BoundIdx, BoundPos);
         // bool isOK=DevApprox.CheckLinearConstr();
         // if (!isOK){std::cout<<"Error LIN CONSTR !!!!"<<std::endl;exit(0);}
 
-        // bool HasNan0=HasNaNVert(DData.RefinedSolvedPos3D);
+        // bool HasNan0=HasNaNVert(RefSolved);
         // if (HasNan0){std::cout<<"Error Nan 0 !!!!"<<std::endl;exit(0);}
 
         DevApprox.Solve();
 
-        // bool HasNan1=HasNaNVert(DData.RefinedSolvedPos3D);
+        // bool HasNan1=HasNaNVert(RefSolved);
         // if (HasNan1){std::cout<<"Error Nan 1 !!!!"<<std::endl;exit(0);}
 
         if (final_smooth)
@@ -721,8 +921,8 @@ public:
 
         // then map back to the unrefined mesh
         std::map<Geo::Point3<ScalarType>, int> PosToIDX;
-        for (size_t i = 0; i < DData.RefinedTargetPos3D.size(); i++)
-            PosToIDX[DData.RefinedTargetPos3D[i]] = i;
+        for (size_t i = 0; i < RefTarget.size(); i++)
+            PosToIDX[RefTarget[i]] = i;
 
         // save old positions
         // std::vector<Geo::Point3<ScalarType> > TargetPos=SolvedPos3D;
@@ -741,14 +941,35 @@ public:
         }
         // std::cout<<"Teste:"<<TargetFeatures3D.size()<<std::endl;
         // update to new one
+        // for (size_t i = 0; i < SolvedPos3D.size(); i++)
+        // {
+        //     assert(PosToIDX.count(SolvedPos3D[i]) > 0);
+        //     int IndexRef = PosToIDX[SolvedPos3D[i]];
+        //     assert(IndexRef >= 0);
+        //     assert(IndexRef < RefSolved.size());
+        //     SolvedPos3D[i] = RefSolved[IndexRef];
+        // }
         for (size_t i = 0; i < SolvedPos3D.size(); i++)
         {
+            if (local && (PosToIDX.count(SolvedPos3D[i]) == 0))
+            {
+                // outside the region: keep the last solution
+                if (DData.RefinedTargetToSolved.count(SolvedPos3D[i]) > 0)
+                    SolvedPos3D[i] = DData.RefinedTargetToSolved[SolvedPos3D[i]];
+                continue;
+            }
             assert(PosToIDX.count(SolvedPos3D[i]) > 0);
             int IndexRef = PosToIDX[SolvedPos3D[i]];
             assert(IndexRef >= 0);
-            assert(IndexRef < DData.RefinedSolvedPos3D.size());
-            SolvedPos3D[i] = DData.RefinedSolvedPos3D[IndexRef];
+            assert(IndexRef < RefSolved.size());
+            SolvedPos3D[i] = RefSolved[IndexRef];
         }
+
+        // remember the solution (all of it after a global update)
+        if (!local)
+            DData.RefinedTargetToSolved.clear();
+        for (size_t i = 0; i < RefTarget.size(); i++)
+            DData.RefinedTargetToSolved[RefTarget[i]] = RefSolved[i];
         if (writeDebug)
             std::cout << "update distances" << std::endl;
 
@@ -771,6 +992,34 @@ public:
             Avg += DData.SolvedVertDistances[IndexV2];
             Avg /= 3;
             DData.SolvedFaceDistances[i] = Avg;
+        }
+
+        // the global conditions are checked on the same region of the update
+        // (all the patches for a global update): a patch of the region, other
+        // than the changed ones, that was below the max error and now exceeds
+        // it makes the change not acceptable (see IsCorrectAfterGlobalData)
+        if (OldFaceDistances.size() == DData.SolvedFaceDistances.size())
+        {
+            std::vector<int> Changed = PatchM.GetLastUpdatedPatches();
+            std::set<int> ChangedSet(Changed.begin(), Changed.end());
+            for (size_t i = 0; (i < PatchM.NumPatches()) && DData.OthersOk; i++)
+            {
+                if (PatchM.isEmpty(i) || (ChangedSet.count(i) > 0))
+                    continue;
+                if (local && (!InRegion[i]))
+                    continue;
+                const std::vector<int> &PFaces = PatchM.PData.PatchOriginalFaces[i];
+                for (size_t j = 0; j < PFaces.size(); j++)
+                {
+                    int IndexF = PFaces[j];
+                    if ((OldFaceDistances[IndexF] <= MaxErr) &&
+                        (DData.SolvedFaceDistances[IndexF] > MaxErr))
+                    {
+                        DData.OthersOk = false;
+                        break;
+                    }
+                }
+            }
         }
 
         if (writeDebug)
@@ -940,12 +1189,16 @@ public:
             // DevApprox.Bilaplacian=bilaplacian;
             DevApprox.BilaplacianBorder = final_bilaplacian;
             DevApprox.AdaptiveBend = final_AdaptiveBend;
+            DevApprox.AdaptiveBendInverse = final_AdaptiveBendInverse;
+            DevApprox.WeightCornerProximity = final_corner_proximity;
+            DevApprox.BorderSmoothStopAtCorners = final_border_stop_at_corners;
             // DevApprox.DevelWeight=1000000;
         }
         else
         {
             DevApprox.BilaplacianBorder = opt_bilaplacian;
             DevApprox.AdaptiveBend = opt_AdaptiveBend;
+            DevApprox.AdaptiveBendInverse = opt_AdaptiveBendInverse;
             DevApprox.WeightBorderSmooth = opt_smooth_BorderSmooth;
             DevApprox.BendingSmoothWeight = opt_smooth_BendingWeight;
             DevApprox.WeightSideAnchor = opt_smoot_AnchorPointsWeight;
@@ -1209,6 +1462,15 @@ public:
             if (FaceV[i] > MaxErr)
                 return false;
 
+        // a changed patch is correct only if the update did not break the
+        // other patches of its region (see GlobalRings, OthersOk)
+        if (!DData.OthersOk)
+        {
+            std::vector<int> Changed = PatchM.GetLastUpdatedPatches();
+            if (std::find(Changed.begin(), Changed.end(), IndexPatch) != Changed.end())
+                return false;
+        }
+
         return true;
     }
 
@@ -1277,22 +1539,35 @@ public:
 
         opt_bilaplacian = true;
         opt_AdaptiveBend = true;
+        // inverted adaptive factor: bending on the anisotropic patches
+        opt_AdaptiveBendInverse = true;
         opt_smooth_BorderSmooth = 1;
-        opt_smooth_BendingWeight = 0;
+        // opt_smooth_BendingWeight = 0;
+        // (same as the final one; tested: it does not change the decomposition)
+        opt_smooth_BendingWeight = 4.0;
         opt_smoot_AnchorPointsWeight = 0;
 
-        final_smooth_BorderSmooth = 2;
-        final_smooth_BendingWeight = 4.0;
+        // final_smooth_BorderSmooth = 2;
+        // (with 2 the border made hooks near the corners and the T-junctions,
+        // tested on Yas: 10 removes them, +2% average error)
+        final_smooth_BorderSmooth = 10;
+        // final_smooth_BendingWeight = 4.0;
+        final_smooth_BendingWeight = 10.0;
         final_smoot_AnchorPointsWeight = 0.5;
         final_bilaplacian = true;
-        final_AdaptiveBend = true;
+        // final_AdaptiveBend = true;
+        // final_AdaptiveBendInverse = true;
+        // (uniform bending smoothness in the final optimization)
+        final_AdaptiveBend = false;
+        final_AdaptiveBendInverse = false;
 
         final_reproject = true;
         saveDbg = false;
         ParamType = Geo::UVUtils<ScalarType>::UVArap;
         // MaxSides=5;
         // finalFlatten=false;
-        SType = STStochastic;
+        // SType = STStochastic;
+        SType = STBBorderDist;
     }
 };
 
